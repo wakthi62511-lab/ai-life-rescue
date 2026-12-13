@@ -149,7 +149,16 @@ def auth_status(request: Request):
     return {"authenticated": bool(u),
             "user": {"username": u["username"], "role": u["role"]} if u else None,
             "setup_required": user_count() == 0,
+            "public_registration": public_registration_enabled(),
             "csrf_token": u["csrf"] if u else None}
+
+def public_registration_enabled() -> bool:
+    """Open registration (v12.1). Owner kill-switch: set
+    ALR_PUBLIC_REGISTRATION=0 to return to invite-only instantly."""
+    return os.environ.get("ALR_PUBLIC_REGISTRATION", "1") != "0"
+
+RESERVED_USERNAMES = {"admin", "administrator", "root", "system", "support",
+                      "ai-life-rescue", "ailiferescue", "owner", "moderator"}
 
 @router.post("/api/auth/register")
 def register(body: AuthIn, request: Request):
@@ -168,21 +177,34 @@ def register(body: AuthIn, request: Request):
         c.close(); raise HTTPException(409, "Username already exists. Log in instead.")
     invite = None
     n_users = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-    if n_users > 0:
-        # Public registration disabled after admin setup: invitation required.
+    if n_users > 0 and username.lower() in RESERVED_USERNAMES:
+        c.close(); raise HTTPException(400, "That username is reserved. Choose another.")
+    if n_users > 0 and body.invite_token:
+        # Optional invitation still honoured (can carry a role); a bogus or
+        # expired token is rejected rather than silently ignored.
         from backend.hardening import _hash_token
         invite = c.execute("SELECT * FROM invitations WHERE token_hash=? AND used_by IS NULL",
-                           (_hash_token(body.invite_token),)).fetchone() if body.invite_token else None
+                           (_hash_token(body.invite_token),)).fetchone()
         if not invite or invite["expires"] <= now():
-            c.close(); raise HTTPException(403, "Registration is invite-only. Ask the admin for an invitation token.")
-    role = "admin" if n_users == 0 else invite["role"]
+            c.close(); raise HTTPException(403, "Invitation token is invalid or expired. Register without it, or ask the admin for a new one.")
+    elif n_users > 0 and not public_registration_enabled():
+        c.close(); raise HTTPException(403, "Registration is invite-only. Ask the admin for an invitation token.")
+    role = "admin" if n_users == 0 else (invite["role"] if invite else "user")
     uid = uuid.uuid4().hex[:12]
     c.execute("INSERT INTO users VALUES(?,?,?,?,?)", (uid, username, hash_password(body.password), role, now()))
     if invite:
         c.execute("UPDATE invitations SET used_by=? WHERE id=?", (uid, invite["id"]))
     c.commit(); c.close()
+    # Auto-grant 2-month early access while seats remain (else free plan).
+    plan = None
+    try:
+        from backend.v120 import _ensure_subscription
+        plan = _ensure_subscription(uid)["plan"]
+    except Exception:
+        plan = None  # registration must not fail on plan bookkeeping
     token, csrf = create_session(uid)
-    return _set_auth_cookies(JSONResponse({"ok": True, "username": username, "role": role, "csrf_token": csrf}), token, csrf, request)
+    return _set_auth_cookies(JSONResponse({"ok": True, "username": username, "role": role,
+                                           "plan": plan, "csrf_token": csrf}), token, csrf, request)
 
 @router.post("/api/auth/login")
 def login(body: AuthIn, request: Request):

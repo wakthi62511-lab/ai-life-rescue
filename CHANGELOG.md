@@ -1,5 +1,16 @@
 # Changelog
 
+## v12.1.0 — 2026-12-13
+- Open public registration: anyone can create a free account
+  (username/password) from the login screen; first account still becomes
+  admin, later accounts are plain users. Invitation tokens still work
+  (optional, can carry a role); bogus/expired tokens and reserved
+  usernames (admin/root/support/...) are rejected. Existing register
+  rate limit (10/5min/IP) unchanged. New accounts auto-grant the
+  2-month early-access plan while seats remain (cap default 100, locked
+  against races), else Free — no card, no auto-charge. Owner kill-switch:
+  ALR_PUBLIC_REGISTRATION=0 restores invite-only instantly.
+  Honest "Fallback (not real AI)" label unchanged.
 ## v11.9.0 — 2026-12-13
 - Fix "Host not allowed" on the free Cloudflare Quick Tunnel public link:
   exactly one subdomain label under trycloudflare.com is now allowed

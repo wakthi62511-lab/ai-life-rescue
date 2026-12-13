@@ -108,5 +108,5 @@ def test_identity_still_exact():
     assert d["reply"].startswith("I am AI LIFE RESCUE, your personal AI assistant.")
 
 def test_v9_badge_and_health_version():
-    assert ">v12.0<" in c.get("/").text
-    assert c.get("/api/health").json()["version"] == "12.0.0"  # v10 unified version
+    assert ">v12.1<" in c.get("/").text
+    assert c.get("/api/health").json()["version"] == "12.1.0"  # v10 unified version

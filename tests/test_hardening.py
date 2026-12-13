@@ -19,13 +19,19 @@ def make_user(name):
     c.headers["X-CSRF-Token"] = r.json()["csrf_token"]
     return c
 
-def test_registration_invite_only():
+def test_registration_open_public():
+    # v12.1: anyone can register; bogus invite + reserved names rejected.
     a = TestClient(app); a.cookies.clear(); a.headers.pop("X-CSRF-Token", None)
-    assert a.post("/api/auth/register",
-                  json={"username": "sneaky", "password": "password-12345"}).status_code == 403
-    assert a.post("/api/auth/register",
+    r = a.post("/api/auth/register",
+               json={"username": "open_user1", "password": "password-12345"})
+    assert r.status_code == 200 and r.json()["role"] == "user", r.text
+    assert r.json()["plan"] in ("early_access", "free")
+    b = TestClient(app); b.cookies.clear(); b.headers.pop("X-CSRF-Token", None)
+    assert b.post("/api/auth/register",
                   json={"username": "sneaky", "password": "password-12345",
                         "invite_token": "bogus"}).status_code == 403
+    assert b.post("/api/auth/register",
+                  json={"username": "admin", "password": "password-12345"}).status_code == 400
 
 def test_user_isolation_tasks_memory_files_contacts():
     u2 = make_user("iso_user2")

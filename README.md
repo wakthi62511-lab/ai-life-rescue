@@ -8,7 +8,7 @@ Local-first, zero-cost: FastAPI + SQLite + Ollama (optional, honest fallback).
 1. Extract the zip fully to a new folder.
 2. Double-click `setup-and-run.bat` (creates .venv, installs pinned deps,
    recreates requirements.txt if missing, starts http://127.0.0.1:8000).
-3. First account created becomes admin; later accounts are invite-only.
+3. First account created becomes admin; anyone can then create a free account (2 months early access, no card). Set ALR_PUBLIC_REGISTRATION=0 for invite-only.
 4. Optional real AI: install Ollama, run `ollama pull llama3.2:3b`.
    Without a model the app says so — it never fakes AI replies.
 5. Validate: double-click `RUN-VALIDATION.bat`.

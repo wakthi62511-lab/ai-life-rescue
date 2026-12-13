@@ -1,4 +1,4 @@
-"""v12.0 international SaaS layer: plans, 2-month early access (no card,
+"""v12.1 international SaaS layer: plans, 2-month early access (no card,
 no auto-charge, capped), fair-use usage gate, admin analytics/manage.
 Payments NOT activated; revenue honestly $0."""
 from pathlib import Path
@@ -6,15 +6,16 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.p0 import reset_rate_limits
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_version_and_public_plans():
     c = TestClient(app)
-    assert c.get("/api/health").json()["version"] == "12.0.0"
+    assert c.get("/api/health").json()["version"] == "12.1.0"
     d = c.get("/api/v120/plans").json()  # public, no login
-    assert d["badge"] == "v12.0"
+    assert d["badge"] == "v12.1"
     assert set(d["plans"]) == {"free", "early_access", "premium", "pro"}
     assert d["plans"]["premium"]["price_usd_month"] == 9.99
     ea = d["early_access"]
@@ -37,6 +38,7 @@ def test_my_subscription_early_access_and_usage_gate():
 
 
 def test_admin_overview_and_manage():
+    reset_rate_limits()  # full-suite API budget must not 429 admin probes
     c = TestClient(app)
     d = c.get("/api/v120/admin/overview").json()
     assert d["revenue_usd"] == 0 and "NOT activated" in d["revenue_note"]

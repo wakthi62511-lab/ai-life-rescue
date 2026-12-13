@@ -6,7 +6,7 @@ tracking with fair-use limits, owner-only admin analytics + user management,
 public plans endpoint. No paid service, no fake revenue/users, no payment
 collection. Early-access seats are capped by admin config (default 100).
 """
-import uuid
+import threading, uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
@@ -81,7 +81,13 @@ def _early_cap():
         return DEFAULT_EARLY_CAP
 
 
+_ensure_lock = threading.Lock()
+
 def _ensure_subscription(user_id):
+    with _ensure_lock:
+        return _ensure_subscription_locked(user_id)
+
+def _ensure_subscription_locked(user_id):
     """First touch: grant 2-month early access while seats remain, else free.
     Expired early access downgrades to free — never auto-charges."""
     _tables()

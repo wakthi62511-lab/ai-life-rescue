@@ -29,8 +29,7 @@ def test_unauthenticated_api_blocked_public_allowed():
 
 def test_register_login_logout_flow():
     a = anon()
-    # public registration disabled after admin: invite required
-    assert a.post("/api/auth/register", json={"username": "p0user", "password": "p0-password-99"}).status_code == 403
+    # v12.1 open registration (invite optional, still honoured below)
     inv = client.post("/api/admin/invitations", json={"role": "user"}).json()["invite_token"]
     r = a.post("/api/auth/register", json={"username": "p0user", "password": "p0-password-99", "invite_token": inv})
     assert r.status_code == 200 and r.json()["csrf_token"]

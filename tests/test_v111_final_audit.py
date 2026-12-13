@@ -86,7 +86,7 @@ def test_backup_restore_live_and_frontend():
                    json={"file": bk.json()["file"], "confirm": True})
     assert r.status_code == 200, r.text  # was 500 disk I/O (WAL copy defect)
     assert admin.get("/api/health").status_code == 200
-    assert admin.get("/api/health").json()["version"] == "12.0.0"
+    assert admin.get("/api/health").json()["version"] == "12.1.0"
     js = open("frontend/app.js", encoding="utf-8").read()
     assert "esc(d.download)" in js and 'href="${esc(d.download)}">Download</a>`}' not in js.split("makeBackup")[1][:300]
-    assert ">v12.0<" in open("frontend/index.html", encoding="utf-8").read()
+    assert ">v12.1<" in open("frontend/index.html", encoding="utf-8").read()

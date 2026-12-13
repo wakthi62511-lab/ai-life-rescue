@@ -79,7 +79,7 @@ def test_duplicate_missing_failed_malformed():
 
 def test_frontend_badge_v96():
     html = open("frontend/index.html").read()
-    assert ">v12.0<" in html
+    assert ">v12.1<" in html
 
 @pytest.mark.live
 def test_live_gpt4_date_extraction():

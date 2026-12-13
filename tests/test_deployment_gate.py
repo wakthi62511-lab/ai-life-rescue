@@ -63,11 +63,13 @@ def test_failed_login_audited_without_password():
 
 def test_acceptance_subset():
     c = TestClient(app)
-    # registration closed (invite-only) for unauthenticated second account
+    # v12.1 open registration: second account registers as plain user
     reset_rate_limits()  # gate probes must not eat the suite register budget
     c2 = TestClient(app); c2.cookies.clear()
-    assert c2.post("/api/auth/register", json={"username": "gate-intruder",
-                   "password": "long-password-123"}).status_code == 403
+    r = c2.post("/api/auth/register", json={"username": "gate-newuser",
+                   "password": "long-password-123"})
+    assert r.status_code == 200 and r.json()["role"] == "user", r.text
+    c2.cookies.clear()
     # emergency public + 999; protected routes 401
     res = c2.get("/api/emergency/resources")
     assert res.status_code == 200 and any(x["number"] == "999" for x in res.json()["resources"])
