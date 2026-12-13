@@ -154,7 +154,9 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         resp.headers["X-Request-Id"] = request.state.request_id
         if getattr(request.state, "https", False):
             resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        if path.startswith("/static/"):
+        if path in ("/static/app.js", "/static/app.css"):
+            resp.headers["Cache-Control"] = "no-cache, must-revalidate"
+        elif path.startswith("/static/"):
             resp.headers.setdefault("Cache-Control", "public, max-age=3600")
         elif path.startswith("/api/"):
             resp.headers.setdefault("Cache-Control", "no-store")

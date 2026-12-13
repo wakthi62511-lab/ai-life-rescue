@@ -119,4 +119,4 @@ def test_frontend_clickable_sources_and_badge():
     assert 'target="_blank" rel="noopener noreferrer"' in js
     assert "Verified facts (from fetched pages)" in js
     assert "Live research unavailable" in js
-    assert ">v12.6.0<" in open("frontend/index.html", encoding="utf-8").read()
+    assert ">v12.6.1<" in open("frontend/index.html", encoding="utf-8").read()

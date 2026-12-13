@@ -1,4 +1,4 @@
-"""v12.6.0 AI image fallback chain: OVH SDXL -> Pollinations turbo/sana.
+"""v12.6.1 AI image fallback chain: OVH SDXL -> Pollinations turbo/sana.
 All mocked; live verification (2026-12-13 VM): OVH SDXL anonymous 200
 b64 PNG, Pollinations turbo/sana 200 JPEG, Pollinations flux 503 and
 default 402 anonymous, HF router 401, AI Horde submit timed out."""

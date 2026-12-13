@@ -1,7 +1,7 @@
-// AI LIFE RESCUE service worker (v12.6): app-shell cache only.
+// AI LIFE RESCUE service worker (v12.6.1): app-shell cache only.
 // API calls are never cached (auth/chat data must stay live and private).
-const CACHE = "alr-shell-v12.6";
-const SHELL = ["/", "/static/app.css", "/static/app.js",
+const CACHE = "alr-shell-v12.6.1";
+const SHELL = ["/", "/static/app.css?v=12.6.1", "/static/app.js?v=12.6.1",
   "/static/icons/icon-192.png", "/static/icons/icon-512.png",
   "/manifest.webmanifest"];
 self.addEventListener("install", e => {
@@ -17,6 +17,15 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
   if (e.request.mode === "navigate") {
     e.respondWith(fetch(e.request).catch(() => caches.match("/")));
+    return;
+  }
+  if (url.pathname === "/static/app.js" || url.pathname === "/static/app.css") {
+    // Network-first: never serve stale UI code after a deploy.
+    e.respondWith(fetch(e.request).then(resp => {
+      if (resp.ok) { const copy = resp.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy)); }
+      return resp;
+    }).catch(() => caches.match(e.request, {ignoreSearch: true})));
     return;
   }
   e.respondWith(caches.match(e.request).then(hit =>

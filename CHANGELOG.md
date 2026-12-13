@@ -1,5 +1,13 @@
 # Changelog
 
+## v12.6.1 — visibility + cache + doc Q&A chain fix
+- Root cause: v12.6 sections were at the bottom of long Settings/Agents pages and /static/app.js was cache-first (SW + max-age=3600), so live testers saw stale/buried UI.
+- Agents Gallery is now the first card on Agents; Document Q&A first on Files; Admin analytics (auto-loads), My API keys and Reminders right under Settings.
+- app.js/app.css: versioned URLs (?v=12.6.1), no-cache revalidate headers, service worker network-first for JS/CSS with new cache name.
+- Document Q&A (and agents/API chat): explicit Auto free-cloud chain, 60s timeout, second pass with shorter prompt on a different OVH model; extractive fallback now reports the honest provider_error.
+- Fixed duplicate docDel() that shadowed the v11.5 safety-document delete.
+
+
 ## v12.6.0 — 2026-12-14
 - Advance features round 2, all free, no payment activation, no fake:
   Document Q&A (Files page): upload txt/md/csv/json/log/pdf (5 MB,

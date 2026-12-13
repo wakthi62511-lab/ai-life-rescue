@@ -39,7 +39,7 @@ def test_github_models_retired_disabled_by_default(monkeypatch):
     # order: after OpenRouter, before Ember
     ids = [p["id"] for p in st["providers"]]
     assert ids.index("openrouter") < ids.index("github") < ids.index("meta")
-    # v12.6.0: retired selection falls through to no-key Pollinations
+    # v12.6.1: retired selection falls through to no-key Pollinations
     with patch("backend.providers.requests.post", return_value=_mock("Free reply")) as post:
         assert providers.generate("hi", model="github:openai/gpt-4o-mini") == "Free reply"
         assert "pollinations" in post.call_args[0][0]
@@ -56,7 +56,7 @@ def test_github_token_alias_and_explicit_enable_only(monkeypatch):
         assert post.call_args[1]["json"]["model"] == "openai/gpt-4o-mini"
 
 def test_badge_v123():
-    assert ">v12.6.0<" in open("frontend/index.html", encoding="utf-8").read()
-    assert client.get("/api/health").json()["version"] == "12.6.0"
+    assert ">v12.6.1<" in open("frontend/index.html", encoding="utf-8").read()
+    assert client.get("/api/health").json()["version"] == "12.6.1"
     html = open("frontend/app.js", encoding="utf-8").read()
     assert "(retired)" in html

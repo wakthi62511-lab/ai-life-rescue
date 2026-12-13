@@ -65,7 +65,7 @@ def test_every_goto_target_label_exists():
 def test_v114_badge_and_health():
     c = TestClient(app)
     d = c.get("/api/health").json()
-    assert d["version"] == "12.6.0"
-    assert ">v12.6.0<" in (ROOT / "frontend/index.html").read_text()
+    assert d["version"] == "12.6.1"
+    assert ">v12.6.1<" in (ROOT / "frontend/index.html").read_text()
     for name in LAUNCHERS:
-        assert "v12.6.0" in (ROOT / name).read_text(), name
+        assert "v12.6.1" in (ROOT / name).read_text(), name

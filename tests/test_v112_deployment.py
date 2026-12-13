@@ -26,8 +26,8 @@ def _invited_user(admin):
 
 def test_badge_share_expiry_and_audit_limit():
     admin = TestClient(app)
-    assert admin.get("/api/health").json()["version"] == "12.6.0"
-    assert ">v12.6.0<" in open("frontend/index.html", encoding="utf-8").read()
+    assert admin.get("/api/health").json()["version"] == "12.6.1"
+    assert ">v12.6.1<" in open("frontend/index.html", encoding="utf-8").read()
     cid = admin.post("/api/v11/conversations", json={"title": "Expiry"}).json()["id"]
     admin.post(f"/api/v11/conversations/{cid}/messages", json={"message": "Who are you?"})
     d = admin.post(f"/api/v11/conversations/{cid}/share", json={}).json()
@@ -101,7 +101,7 @@ def test_db_wal_integrity_and_corrupt_backup_rejected():
     r = admin.post("/api/admin/backup/restore",
                    json={"file": bk.json()["file"], "confirm": True})
     assert r.status_code == 200, r.text
-    assert admin.get("/api/health").json()["version"] == "12.6.0"
+    assert admin.get("/api/health").json()["version"] == "12.6.1"
     # Pre-v11 backup (no conversation/share tables) restore must self-heal schema
     old = bd / "v112-pre-v11.db"
     src = sqlite3.connect(DB_PATH); dst = sqlite3.connect(old)

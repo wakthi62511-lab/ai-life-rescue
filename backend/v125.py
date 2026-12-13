@@ -593,7 +593,7 @@ def assetlinks():
 @router.get("/api/v125/features")
 def features_status(request: Request):
     return {
-        "version": "12.6.0",
+        "version": "12.6.1",
         "oauth": {p: oauth_configured(p) for p in PROVIDERS},
         "email_notifications": smtp_configured(),
         "ai_image": os.environ.get("ALR_IMAGE_AI", "1") != "0",
