@@ -1,0 +1,2 @@
+# Known Limitations v11.1
+Local UAT/private beta only. No HTTPS/MFA/external pen test/signed installer/license/payment/website. Share links localhost-only, revocable, no expiry. No DB FK constraints. Deterministic claim verifier, not semantic. Studio placeholder art, slideshow video, social draft-only, email/MCP need credentials/server, voice Chrome/Edge, scheduler external trigger, benchmark quality pending validation-results.json, commercial readiness 43/100 unchanged.

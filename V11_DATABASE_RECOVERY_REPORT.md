@@ -1,0 +1,2 @@
+# Database Recovery (2026-12-12, disposable DBs)
+integrity_check ok; 39 tables; foreign_key_check empty; 0 FK definitions (query-level ownership). Backup create+validate 200; corrupt backup restore 400; traversal restore 400; valid restore initially 500 disk I/O (WAL file-copy defect, HIGH) — fixed with SQLite backup API, restore 200 + health 200 after, regression-tested. Privilege-escalation guard: backup with new admin usernames rejected. Real user DB untouched.

@@ -1,0 +1,5 @@
+# Troubleshooting
+Timeout: update zip, long replies stream, check Models WORKING, one generation at a time. Ollama missing: ollama.com/download, `ollama pull llama3.2:3b`. Port busy: close old console. Login: first account admin, others invite-only. Bangla font: Noto Sans Bengali fallback. Never expose 8000/11434 publicly.
+
+## Ultimate completion (12 Dec 2026)
+Backup verified before changes: `~/workspace/ai-life-rescue-backup-ultimate-20261211-221405.zip` (sha256 1d8adbaf…150f, unzip -t OK). Tests: **125/125 pytest** (120 baseline + 5 ultimate), JS/compile OK, pip-audit clean, Playwright desktop 1280 + mobile 390 screenshots inspected, 0 page errors, no horizontal overflow. New: planner daily/weekly overview, file Q&A/summarise (extractive labelled vs Ollama), conversation clear (confirm), research source-quality heuristic. Verdict: **READY WITH DOCUMENTED LIMITATIONS** — real 50-prompt benchmark BLOCKED in VM (owner PC Ollama), studio/social placeholders labelled, email/MCP credentials, HTTPS/MFA/pen-test pending approval.

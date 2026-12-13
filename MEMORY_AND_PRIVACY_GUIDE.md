@@ -1,0 +1,2 @@
+# Memory & Privacy Guide (v11)
+User-controlled memory: review list, edit by saving same key, delete one, clear all (confirm). Secrets refused at save. Relevant memory only is injected into chat context; nothing silently stored from conversations. Conversations/uploads/memory stay in local SQLite on this PC; external provider receives prompt text only when Ember is configured/usable — disclosed on Models page. Share links expose only the chosen conversation, revocable.

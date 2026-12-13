@@ -1,0 +1,4 @@
+# AI Orchestration Architecture
+Flow: USER → crisis screen → language detection (en/bn/banglish/mixed) → intent (conversation/research/planning/task/memory/file/project/multi-step/sensitive) → relevant memory (thresholded, per-user) → plan steps → tool selection (fixed backend map, model cannot invent tools) → permission check (sensitive/forget need confirm; send/publish/pay/delete never auto) → execute → verify (executed vs incomplete) → honest report with memory_used explanation.
+Trust: model/research/file content = untrusted data; `guard_untrusted` flags injection patterns ("ignore previous instructions", reveal key, Bangla variants); instructions inside content never change tools/permissions. Backend permissions are authoritative.
+Endpoints: POST /api/orchestrate, POST/PATCH /api/memory/typed, POST /api/memory/forget, GET /api/memory/relevant. Chat reuses relevant_memory + intent/language metadata.

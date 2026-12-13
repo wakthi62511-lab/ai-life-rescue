@@ -1,0 +1,4 @@
+# PHASE 3 ROADMAP — AI LIFE RESCUE (12 Dec 2026)
+Audit: Phase1+2 preserved (main.py 433 lines, phase2.py 655, 25 tests). Gaps: no agent bus/priority/memory-rank, no image/video studio, voice not command-mapped, integrations audit thin, builder no projects/export/validate, security matrix/upload/backup missing, UI no Studio/help, no dedupe/cache.
+Ranked (importance/dependency/cost/risk): F security+backup (low risk) → A intelligence → E builder projects → B studio (honest local art, ffmpeg slideshow) → C voice commands → D integrations audit → H performance → G UI polish last (wires all).
+All zero-cost: PIL, ffmpeg (if present), Web Speech, SQLite. Blocked honestly: true AI diffusion (RX580/no free local model), social posting (official API creds), email send (SMTP creds), Ollama synthesis (model install).

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: ai-life-rescue-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.public
+    envVars:
+      - key: ALR_HOST
+        value: 0.0.0.0
+      - key: ALR_DB
+        value: /tmp/ai_life_rescue.db
+      - key: ALR_PUBLIC_DEMO
+        value: "1"

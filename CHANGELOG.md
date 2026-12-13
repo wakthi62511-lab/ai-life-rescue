@@ -1,0 +1,118 @@
+# Changelog
+
+## v11.9.0 — 2026-12-13
+- Fix "Host not allowed" on the free Cloudflare Quick Tunnel public link:
+  exactly one subdomain label under trycloudflare.com is now allowed
+  (suffix tricks and all other hosts stay blocked; login/CSRF/rate limits
+  still apply, auth cookies get Secure on the tunnel host).
+  ALR_ALLOWED_HOSTS also accepts "*.domain" (one label). backend/main.py
+  host_allowed() + tests/test_v119_tunnel_host.py (5 tests).
+
+## v11.8.0 — 2026-12-13
+- Final free-tools batch (🧰 Tools page, all free/local, no new
+  dependency): habit tracker (check-in + streak), prayer time
+  (offline solar approximation, Chattogram default, Asr factor 1/2 —
+  verify with local mosque), weather note + links (needs internet,
+  no fake forecast), currency converter (manual rate only), QR maker
+  (pure-Python encoder, EC level M, scan-to-verify note), PDF
+  merge/split (pypdf), image compress (Pillow), notes, to-do list,
+  Pomodoro timer + text-to-speech (browser), BMI + age calculators,
+  unit converter. Search finds all of them (EN + Bangla).
+  backend/v118.py + tests/test_v118_final_tools.py (11 tests).
+  FREE_TOOLS_V118.md.
+
+## v11.7.0 — 2026-12-13
+- Everyday tools (🧰 Tools page, all free/local/deterministic): CV builder
+  (only user input, nothing invented), invoice maker (exact tax/discount
+  math), study planner + fill-in-the-blank quiz from own notes, medicine
+  reminders (reminder only, NOT medical advice), expense tracker
+  (category totals), meeting-notes summary (extractive, labelled no-AI).
+- Speed/fast mode: llama3.2:3b is the default everywhere (backend
+  preferred + Chat selector sorts/labels it "fast mode"); Tools page
+  explains why bigger models reply late. /api/v117/speed.
+- Onboarding + help (❓ Help page): 8-step getting-started checklist
+  (saved per user), FAQ, local feedback form (stored only on this PC,
+  never sent), per-user JSON data export (no passwords/tokens/secrets).
+- Dark/light toggle now shows current theme label + toast; Bangla/English
+  toggle covers Tools/Help; search finds all new tools (EN + Bangla).
+  backend/v117.py + tests/test_v117_everyday_tools.py (10 tests).
+
+## v11.6.0 — 2026-12-13
+- Global search (header, always visible, Ctrl+K or /): type what you need
+  (hacked, scam, password, video edit, 999, Bangla keywords too) and jump
+  straight to the feature/page; keyboard arrows + Enter, click works,
+  target section is highlighted after navigation. Covers every page plus
+  Recovery/Safety/Studio sub-features. Frontend only, no new API.
+  tests/test_v116_global_search.py.
+
+## v11.5.0 — 2026-12-13
+- Account Recovery Assistant (🛟 Recovery page): guided hacked-account
+  recovery for Gmail/Google, Facebook, WhatsApp, Instagram, YouTube.
+  Official links only (allowlisted domains), before/steps/after guidance,
+  per-user checklist saved locally, scam red flags. Never accepts or stores
+  passwords/codes (API rejects such fields); no hacking/bypass.
+  backend/v115.py + tests/test_v115_account_recovery.py (8 tests).
+- Free safety tools (🛡 Safety page): scam/phishing checker (heuristics,
+  never fetches links), password-strength (never stored/echoed), digital
+  safety checklist, emergency contacts surface, document-expiry reminders
+  (numbers rejected), Bangla voice upgrade notes + test, emergency 999
+  tel: button + EN/BN message/location drafts (never auto-calls).
+- Free media tools (Studio): video maker prompt+picture (ffmpeg Ken Burns,
+  NOT AI video), basic image edit (Pillow), video edit trim/merge/burn
+  subtitles/resize 9:16/mute/replace audio (ffmpeg, honest blocked if
+  missing). backend/v115_tools.py + 12 tests.
+
+v9: automation workflows engine (safe allowlist, conditions, retry,
+history, schedule-due), system health/integrity/recovery suggestions,
+JSON data analysis + chart data + cleaning report, citation verification,
+builder static validation (never executes untrusted code), memory
+export/import, planner resume (completed subtasks never re-executed),
+identity context-aware wording, version 9.0.0, docs set completed.
+v8: multi-agent orchestrator. v7.4: backup readonly fix. v7.3: identity.
+v7.2: offline-proof tests. v7.1: validation repair. v7: Phase 2 matrix.
+v6: premium dashboard/agent cards/timeline. v5: bold gradient UI.
+
+v10 (2026-12-12): unified version 10.0.0/badge v10 (health/badge
+mismatch fixed); wfList no longer executes workflows; innerHTML escaping
+fixes; unified data-file analysis CSV/JSON/TXT/XLSX + diagnostics
+endpoint; Windows launcher health + port-conflict guards; research
+acceptance A-E live re-verified; 242/242 tests. Verdict: ready for
+local UAT with documented limitations.
+
+## v10.1.0 — 2026-12-12
+- Research: query expansion, 20-candidate multi-provider merge, candidate
+  ranking, meta/JSON-LD fallback extraction, synonym/date relevance,
+  expanded-variant retry until >=3 fetched or honestly insufficient.
+
+## v10.2 2026-12-12
+Final QA; relevance generic-term fix; +3 tests; docs FINAL_QA/SECURITY/WINDOWS_11.
+
+## v10.3.0 — 2026-12-12
+Security/trust: host allowlist, 12MB body cap, request-id sanitisation, headers on early rejects, constant-work login, password 256 cap, audit limit clamp; 15 trust/beta docs; 260 tests.
+
+## v11 ChatGPT-style chat platform (2026-12-12)
+Conversations sidebar/search/rename/delete/clear, edit/regenerate/copy, markdown+code copy, revocable read-only share links (hashed token, local scope honest), uploads txt/md/csv/json/pdf/docx/xlsx/png/jpg/gif/webp 5MB magic-validated with extraction (image vision not claimed for text models), model selector/status, memory clear, welcome/suggested prompts. Tests: 266 passed (260+6). Verdict: READY FOR LOCAL UAT WITH DOCUMENTED LIMITATIONS; owner-PC v11 install pending.
+
+## v11.1.0 (2026-12-12)
+Final audit: backup-restore WAL fix, frontend backup link fix, 4 audit tests, 270/270.
+
+## v11.2.0 (2026-12-12)
+Share expiry, corrupt-backup rejection, restore schema self-heal, audit clamp, launcher titles; 275/275.
+
+## v11.3.0 — 2026-12-13
+Windows installer prep: first-run setup wizard (Ollama/model detection,
+per-user completion flag), health-gated browser open + Python 3.11+ gate
+in launchers, uninstall.bat (data preserved by default), Inno Setup
+script installer/ai-life-rescue.iss (per-user, no admin; not compiled,
+unsigned), WINDOWS_INSTALLER.md, badge v11.3, 282/282 tests.
+
+## v11.4.0 — 2026-12-13
+Owner-PC bug fix: setup-and-run.bat died after the banner with
+". was unexpected at this time". Root cause: unescaped "(P0)" inside a
+parenthesized block ended the block early; cmd.exe then ran the line
+remainder ". Recreated ..." as a command. Launchers also had LF-only
+line endings. Fix: setup-and-run.bat, run.bat, uninstall.bat rewritten
+goto-style with no parenthesized blocks and CRLF endings; same bug
+removed from uninstall.bat. Badge v11.4, 287/287 tests
+(282 prior + 5 new test_v114_setup_bat). Windows execution still
+owner-PC verification pending.

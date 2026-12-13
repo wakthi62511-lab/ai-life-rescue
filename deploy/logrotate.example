@@ -1,0 +1,14 @@
+# /etc/logrotate.d/ai-life-rescue — example ONLY.
+# App logs go to stdout -> systemd journal (journald rotates by size:
+# set SystemMaxUse=500M in /etc/systemd/journald.conf). This file covers
+# proxy/file logs if you redirect app stdout to a file instead.
+/var/log/ai-life-rescue/*.log /var/log/caddy/ai-life-rescue.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su root adm
+}

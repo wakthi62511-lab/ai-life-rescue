@@ -1,0 +1,4 @@
+# Website and Branding Plan — AI LIFE RESCUE
+Date: 2026-12-12 · PLAN ONLY — do not publish yet.
+Pages: Home (positioning, real demo video/screenshots, trial CTA), Features (only verified features + honest limitations section), How It Works (install→model/BYOK→first task), Pricing (trial terms explicit, no auto-charge), Security & Privacy (local-first, data stays on device, what leaves device: search/fetch + optional cloud model), Documentation (install/model setup/troubleshooting), FAQ, Contact/Support, Terms, Privacy, Refund policy.
+Brand: match app — deep navy/black, purple/magenta/cyan, glassmorphism, ◈ AI LIFE RESCUE logo. Claims rule: every feature claim maps to a tested function; no fake testimonials/counts/revenue; system requirements (Windows, RAM/GPU for local models, Ollama or API key) stated upfront. Build free/static first; analytics privacy-light; download = signed installer + checksum after Phase D.

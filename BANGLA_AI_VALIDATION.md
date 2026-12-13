@@ -1,0 +1,2 @@
+# Bangla AI Validation
+NOT VERIFIED for model intelligence — no provider configured. Verified deterministically: Bangla UI (Phase 5), language detection bn/banglish/mixed, Bangla intent (memory/planning), Bangla memory retrieval, crisis detection EN/BN/romanised before model. After Ollama llama3.2:3b install, run the 10 Bangla/Banglish benchmark prompts + follow-ups and record actual responses here. Note: 3B models' Bangla quality is limited; evaluate honestly, consider qwen2.5:3b comparison later (owner approval for download).

@@ -1,0 +1,5 @@
+# AI Provider Architecture
+Primary Ollama 127.0.0.1:11434 llama3.2:3b: connect 5s/read 600s env-configurable, streaming idle 180s, single-flight queue, keep_alive 30m+warmup, num_ctx 4096/num_predict 512, context trim, no timeout retry. Ember/OpenRouter optional env key, free-window auto-pause. Fallback always labelled, never real AI.
+
+## Ultimate completion (12 Dec 2026)
+Backup verified before changes: `~/workspace/ai-life-rescue-backup-ultimate-20261211-221405.zip` (sha256 1d8adbaf…150f, unzip -t OK). Tests: **125/125 pytest** (120 baseline + 5 ultimate), JS/compile OK, pip-audit clean, Playwright desktop 1280 + mobile 390 screenshots inspected, 0 page errors, no horizontal overflow. New: planner daily/weekly overview, file Q&A/summarise (extractive labelled vs Ollama), conversation clear (confirm), research source-quality heuristic. Verdict: **READY WITH DOCUMENTED LIMITATIONS** — real 50-prompt benchmark BLOCKED in VM (owner PC Ollama), studio/social placeholders labelled, email/MCP credentials, HTTPS/MFA/pen-test pending approval.

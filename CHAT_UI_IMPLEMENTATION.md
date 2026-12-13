@@ -1,0 +1,3 @@
+# Chat UI Implementation (v11)
+Two-column layout: conversation sidebar (new/search/rename/delete, timestamps, message counts, shared flag) + chat card (welcome + suggested prompts, model selector + real-AI status, markdown with headings/lists/bold/italic/links, code blocks with language label + Copy, per-message Copy/Edit, Regenerate, Share, Clear, attach with chips + remove, Enter-to-send, Stop via AbortController, voice input/read kept).
+Responsive: single column under 820px. Dark premium theme (purple/cyan/magenta), light theme preserved. Streaming endpoint `/api/chat/stream` remains available; v11 conversation send is request/response with thinking timer (honest limitation).

@@ -1,0 +1,5 @@
+# Design Implementation Report
+Tokens verified in CSS+test: bg #0d0f14, secondary #171b26, purple #7c5cff, cyan #22d3ee, radius 16px, sidebar 248/76px, drawer <=900px, mobile <=640px 44px targets/chat 96%, body.light theme persisted, skip-link/focus/reduced-motion/aria-current, Noto Sans Bengali fallback, CSP-safe no external fonts. Screenshots desktop1280/mobile390 inspected, no overflow.
+
+## Ultimate completion (12 Dec 2026)
+Backup verified before changes: `~/workspace/ai-life-rescue-backup-ultimate-20261211-221405.zip` (sha256 1d8adbaf…150f, unzip -t OK). Tests: **125/125 pytest** (120 baseline + 5 ultimate), JS/compile OK, pip-audit clean, Playwright desktop 1280 + mobile 390 screenshots inspected, 0 page errors, no horizontal overflow. New: planner daily/weekly overview, file Q&A/summarise (extractive labelled vs Ollama), conversation clear (confirm), research source-quality heuristic. Verdict: **READY WITH DOCUMENTED LIMITATIONS** — real 50-prompt benchmark BLOCKED in VM (owner PC Ollama), studio/social placeholders labelled, email/MCP credentials, HTTPS/MFA/pen-test pending approval.

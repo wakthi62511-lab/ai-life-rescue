@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir fastapi==0.167.0 uvicorn==0.56.0 requests==2.34.2 python-multipart==0.0.34 fpdf2==2.9.0 pypdf==7.3.1 Pillow==13.0.0
+COPY backend backend
+COPY frontend frontend
+RUN mkdir -p workspace_files /tmp && useradd --create-home alr && chown -R alr:alr /app /tmp
+USER alr
+CMD ["sh","-c","python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

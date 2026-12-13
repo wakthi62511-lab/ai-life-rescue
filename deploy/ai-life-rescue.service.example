@@ -1,0 +1,39 @@
+# systemd unit example ONLY — install after owner approval.
+#   sudo cp deploy/ai-life-rescue.service.example /etc/systemd/system/ai-life-rescue.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ai-life-rescue
+# Create the user/dirs first:
+#   sudo useradd --system --home /opt/ai-life-rescue alr
+#   sudo mkdir -p /var/lib/ai-life-rescue /var/backups/ai-life-rescue
+#   sudo chown alr:alr /var/lib/ai-life-rescue /var/backups/ai-life-rescue
+# Secrets (MODEL_API_KEY etc) go in /etc/ai-life-rescue.env (chmod 600, root:alr),
+# NEVER in this unit file or the repo.
+[Unit]
+Description=AI LIFE RESCUE (local app behind HTTPS reverse proxy)
+After=network.target
+[Service]
+Type=simple
+User=alr
+Group=alr
+WorkingDirectory=/opt/ai-life-rescue
+EnvironmentFile=-/etc/ai-life-rescue.env
+Environment=ALR_ENV=production
+Environment=ALR_HOST=127.0.0.1
+Environment=ALR_DB=/var/lib/ai-life-rescue/ai_life_rescue.db
+Environment=ALR_BACKUP_DIR=/var/backups/ai-life-rescue
+Environment=ALR_COOKIE_SECURE=1
+Environment=ALR_TRUST_PROXY=1
+Environment=ALR_LOG_LEVEL=INFO
+# Bind stays loopback-only; only the reverse proxy may reach it.
+ExecStart=/opt/ai-life-rescue/.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 20
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ai-life-rescue /var/backups/ai-life-rescue /opt/ai-life-rescue/workspace_files
+[Install]
+WantedBy=multi-user.target

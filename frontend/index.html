@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="AI Life Rescue — local-first AI assistant, Bangla + English, your data stays on this PC.">
+<meta name="color-scheme" content="dark light">
+<title>AI LIFE RESCUE</title><link rel="stylesheet" href="/static/app.css"></head><body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+<aside class="sidebar" id="sidebar" aria-label="Primary">
+  <div class="logo" aria-label="AI Life Rescue">◈ AI <span>LIFE RESCUE</span> <span class="v5">v12.0</span></div>
+  <nav id="nav" aria-label="Pages"></nav>
+  <button class="ghost collapseBtn" data-act="toggleSidebar" aria-label="Collapse sidebar">⇤ <span class="navLabel">Collapse</span></button>
+</aside>
+<div class="content">
+<header>
+  <button class="ghost menuBtnTop" data-act="toggleNav" aria-label="Open navigation">☰</button>
+  <div class="statusPill" id="ollama" role="status" aria-live="polite">Checking AI…</div>
+  <div class="globalSearch">
+    <input id="globalSearch" type="search" placeholder="🔎 Search features… (Ctrl+K)" aria-label="Search features and pages" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchResults" aria-autocomplete="list">
+    <div id="searchResults" class="searchResults hidden" role="listbox" aria-label="Search results"></div>
+  </div>
+  <div class="headActions">
+    <button class="emergencyBtn" data-act="go" data-arg="Emergency">🆘 Emergency</button>
+    <span id="who" class="mut"></span>
+    <button id="logoutBtn" data-act="logout" class="ghost hidden">Logout</button>
+    <button class="ghost" id="langBtn" data-act="toggleLang" aria-label="Switch language">বাংলা</button>
+    <button class="ghost" data-act="toggleTheme" aria-label="Toggle light or dark theme">☀/🌙</button>
+  </div>
+</header>
+<main id="main" tabindex="-1"></main>
+</div>
+</div>
+<div class="scrim" data-act="toggleNav" aria-hidden="true"></div>
+<div id="toasts" aria-live="polite"></div>
+<script src="/static/app.js" defer></script></body></html>

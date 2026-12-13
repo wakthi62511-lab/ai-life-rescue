@@ -1,0 +1,3 @@
+# Incident Response Plan — v10.3
+1. Triage severity (data loss/security > core broken > cosmetic). 2. Reproduce safely, preserve logs (no secrets). 3. Contain: disable affected feature/permission, revoke sessions/reset tokens if auth involved, rotate env keys if leaked (owner action). 4. Fix + regression test + full suite. 5. Notify affected beta users honestly what happened/what data. 6. Post-mortem in VULNERABILITY_REGISTER.
+[UNKNOWN] Legal breach-notification duties depend on jurisdiction/customers — get advice before selling. No incident has occurred to date [FACT as far as owner reports].

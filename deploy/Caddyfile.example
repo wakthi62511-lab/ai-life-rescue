@@ -1,0 +1,33 @@
+# AI LIFE RESCUE — Caddy example ONLY. NOT ACTIVE.
+# Owner approval + real domain + DNS pointing here required before use.
+# Caddy then obtains/renews HTTPS certs automatically (Let's Encrypt).
+# App MUST stay on 127.0.0.1:8000 with:
+#   ALR_ENV=production ALR_TRUST_PROXY=1 ALR_COOKIE_SECURE=1
+# Caddy strips inbound X-Forwarded-* and sets its own, so ALR_TRUST_PROXY=1
+# is safe ONLY behind this proxy and only while 8000 is not reachable directly.
+rescue.example.com {
+    encode gzip
+    request_body { max_size 12MB }
+    reverse_proxy 127.0.0.1:8000 {
+        header_up X-Forwarded-Proto https
+        # SSE chat streaming: flush immediately, long read timeout
+        flush_interval -1
+        transport http {
+            dial_timeout 5s
+            response_header_timeout 120s
+        }
+    }
+    header {
+        # App already sends CSP/nosniff/etc; HSTS added here as belt-and-braces
+        # ONLY once HTTPS is verified working (browsers will enforce it).
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+    log {
+        output file /var/log/caddy/ai-life-rescue.log {
+            roll_size 10mb
+            roll_keep 10
+        }
+        format json
+    }
+}

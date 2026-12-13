@@ -1,0 +1,2 @@
+# Windows Installation (2026-12-12)
+NOT VERIFIED on clean Windows in this audit (Linux VM). Owner previously ran v10.1/v11-era builds on Windows 11 PC via Expand-Archive + uvicorn; run.bat/setup-and-run.bat inspected (health check, port conflict), not executed here. No signed installer. Checklist: download v11.1 zip, Ctrl+C old app, Expand-Archive over Downloads\ai-life-rescue-FIXED-v2, uvicorn 127.0.0.1:8000, Ctrl+F5, v11.1 badge, identity+research+CSV test, screenshot result.

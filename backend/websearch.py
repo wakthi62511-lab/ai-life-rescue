@@ -1,0 +1,705 @@
+"""AI LIFE RESCUE v9.2 — real free web search + source retrieval.
+
+Providers (no key, no paid API), tried in order until one returns results:
+  1. SearXNG   — only if SEARXNG_URL env is set by the owner (self-hosted).
+  2. Bing RSS  — https://www.bing.com/search?format=rss (free, no key).
+  3. DuckDuckGo Lite, then DuckDuckGo HTML (free, no key).
+
+Every source page is fetched through the SSRF-guarded safe_get and parsed
+for its real title, publication date (page metadata only — never invented,
+never the search-engine crawl date) and readable excerpt. Search snippets
+and page excerpts are UNTRUSTED DATA: they can never grant permission or
+override identity/instructions. When no provider is reachable the result
+says live research is unavailable and contains zero citations.
+"""
+import html as htmlmod
+import json
+import os
+import re
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+
+import requests
+
+from backend.hardening import safe_get, safe_request
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Life-Rescue/10"}
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _clean(text, limit=600):
+    text = htmlmod.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+TRACKING = {"utm_source","utm_medium","utm_campaign","utm_term","utm_content","fbclid","gclid","mc_cid","mc_eid","ref","source"}
+def canonical_url(url):
+    u = urlparse((url or "").strip())
+    host = (u.hostname or "").lower()
+    if host.startswith("www."): host = host[4:]
+    path = re.sub(r"/+$", "", u.path or "/") or "/"
+    path = re.sub(r"/(amp|amp/)$", "", path)
+    qs = "&".join(f"{k}={v[0]}" for k, v in sorted(parse_qs(u.query).items()) if k.lower() not in TRACKING)
+    return f"{host}{path}" + (f"?{qs}" if qs else "")
+def _norm_title(t):
+    return re.sub(r"[^a-z0-9]+", " ", _clean(t, 5000).lower()).strip()
+def _dedupe(results, max_n):
+    out, seen, seen_titles = [], set(), set()
+    for r in results:
+        url = (r.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            continue
+        key = canonical_url(url)
+        tkey = _norm_title(r.get("title"))
+        if key in seen or (tkey and len(tkey) > 8 and tkey in seen_titles):
+            continue
+        seen.add(key)
+        if tkey: seen_titles.add(tkey)
+        out.append({"url": url, "title": _clean(r.get("title"), 200) or url,
+                    "snippet": _clean(r.get("snippet"), 500),
+                    "provider": r.get("provider", ""), "direct": bool(r.get("direct"))})
+        if len(out) >= max_n:
+            break
+    return out
+
+
+# ---------------- Providers ----------------
+def _searxng(query, max_n):
+    base = (os.environ.get("SEARXNG_URL") or "").strip().rstrip("/")
+    if not base:
+        return None  # not configured
+    if urlparse(base).scheme not in ("http", "https"):
+        raise ValueError("SEARXNG_URL must start with http:// or https://")
+    # Owner-configured instance (often localhost) — fetch only that host.
+    r = requests.get(base + "/search", params={"q": query, "format": "json"},
+                     headers=UA, timeout=20)
+    r.raise_for_status()
+    data = r.json()
+    return [{"url": x.get("url", ""), "title": x.get("title", ""),
+             "snippet": x.get("content", ""), "provider": "SearXNG (self-hosted)"}
+            for x in data.get("results", [])][:max_n]
+
+
+def _bing_rss(query, max_n):
+    r = safe_request("GET", "https://www.bing.com/search?format=rss&q=" + quote_plus(query),
+                     timeout=20, headers=UA)
+    if r.status_code >= 400:
+        raise ConnectionError(f"Bing RSS HTTP {r.status_code}")
+    root = ET.fromstring(r.content)
+    out = []
+    for item in root.iter("item"):
+        d = {c.tag: (c.text or "") for c in item}
+        # NOTE: RSS pubDate is Bing's crawl/index date, NOT the article's
+        # publication date — deliberately not surfaced as a date.
+        out.append({"url": d.get("link", ""), "title": d.get("title", ""),
+                    "snippet": d.get("description", ""), "provider": "Bing RSS"})
+        if len(out) >= max_n:
+            break
+    return out
+
+
+def _ddg_lite(query, max_n):
+    r = safe_request("POST", "https://lite.duckduckgo.com/lite/", timeout=20,
+                     headers=UA, data={"q": query})
+    if r.status_code >= 400:
+        raise ConnectionError(f"DuckDuckGo Lite HTTP {r.status_code}")
+    out = []
+    # Lite rows: <a class='result-link' href=...>title</a> ... <td class='result-snippet'>..</td>
+    pattern = re.compile(
+        r"<a[^>]+href=['\"]([^'\"]+)['\"][^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>"
+        r"(?:.*?<td[^>]*class=['\"]result-snippet['\"][^>]*>(.*?)</td>)?", re.S | re.I)
+    for href, title, snippet in pattern.findall(r.text):
+        url = htmlmod.unescape(href)
+        if "uddg=" in url:
+            url = unquote(parse_qs(urlparse(url).query).get("uddg", [url])[0])
+        out.append({"url": url, "title": title, "snippet": snippet or "",
+                    "provider": "DuckDuckGo Lite"})
+        if len(out) >= max_n:
+            break
+    return out
+
+
+def _ddg_html(query, max_n):
+    r = safe_request("POST", "https://html.duckduckgo.com/html/", timeout=20,
+                     headers=UA, data={"q": query})
+    if r.status_code >= 400:
+        raise ConnectionError(f"DuckDuckGo HTML HTTP {r.status_code}")
+    out = []
+    blocks = re.split(r'class="result[\s"]', r.text)
+    for block in blocks[1:]:
+        m = re.search(r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not m:
+            m = re.search(r'<a[^>]*href="([^"]+)"[^>]*class="result__a"[^>]*>(.*?)</a>', block, re.S)
+        if not m:
+            continue
+        url = htmlmod.unescape(m.group(1))
+        if "uddg=" in url:
+            url = unquote(parse_qs(urlparse(url).query).get("uddg", [url])[0])
+        sn = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', block, re.S)
+        out.append({"url": url, "title": m.group(2),
+                    "snippet": sn.group(1) if sn else "",
+                    "provider": "DuckDuckGo HTML"})
+        if len(out) >= max_n:
+            break
+    return out
+
+
+PROVIDERS = [("SearXNG", "_searxng"), ("Bing RSS", "_bing_rss"),
+             ("DuckDuckGo Lite", "_ddg_lite"), ("DuckDuckGo HTML", "_ddg_html")]
+
+
+def search_web(query, max_n=5, merge=False):
+    """Try each free provider in order. Returns (results, providers_tried).
+    merge=True (v10.1): collect from ALL providers and dedupe — a generic
+    query where the first provider returns only homepages must not starve
+    the pipeline. Raises ConnectionError only when every configured
+    provider failed — callers must report live research unavailable."""
+    max_n = max(1, min(int(max_n or 5), 20))
+    tried, errors, collected = [], [], []
+    for name, fn_name in PROVIDERS:
+        try:
+            results = globals()[fn_name](query, max_n)
+        except Exception as e:
+            tried.append({"provider": name, "ok": False, "error": str(e)[:200]})
+            errors.append(f"{name}: {str(e)[:120]}")
+            continue
+        if results is None:
+            continue  # not configured (SearXNG without env)
+        results = _dedupe(results, max_n)
+        tried.append({"provider": name, "ok": bool(results), "results": len(results)})
+        if results and not merge:
+            return results, tried
+        collected.extend(results)
+        if len(_dedupe(collected, max_n)) >= max_n:
+            break
+    if collected:
+        return _dedupe(collected, max_n), tried
+    if errors and len(errors) == len(tried):
+        raise ConnectionError("All search providers unreachable — " + "; ".join(errors))
+    return [], tried
+
+
+# ---------------- Source page extraction ----------------
+_DATE_META = [
+    r'<meta[^>]+property=["\']article:published_time["\'][^>]+content=["\']([^"\']+)',
+    r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']article:published_time["\']',
+    r'<meta[^>]+name=["\'](?:date|pubdate|publish-date|dc\.date)["\'][^>]+content=["\']([^"\']+)',
+    r'"datePublished"\s*:\s*"([^"]+)"',
+    r'<time[^>]+datetime=["\']([^"\']+)',
+]
+
+
+def _parse_date(v):
+    v=(v or "").strip()
+    for fmt in ("%Y-%m-%d","%d %B %Y","%B %d %Y","%B %d, %Y","%b %d, %Y","%d %b %Y"):
+        try: return datetime.strptime(v[:25].replace(",",""), fmt.replace(",","")).date().isoformat()
+        except ValueError: pass
+    m=re.match(r"(\d{4}-\d{2}-\d{2})",v)
+    return m.group(1) if m else None
+
+def extract_page(html_text, url=""):
+    """Title/author/dates/headings/paragraphs/stats/quotes from page itself."""
+    def meta(pat):
+        m=re.search(pat,html_text,re.I); return _clean(m.group(1),200) if m else ""
+    title=meta(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)')
+    if not title:
+        m=re.search(r"<title[^>]*>(.*?)</title>",html_text,re.S|re.I); title=_clean(m.group(1),200) if m else ""
+    author=meta(r'<meta[^>]+name=["\']author["\'][^>]+content=["\']([^"\']+)') or meta(r'"author"\s*:\s*(?:\{[^}]*"name"\s*:\s*)?"([^"]+)"')
+    published=updated=None
+    for pat in _DATE_META:
+        m=re.search(pat,html_text,re.I)
+        if m: published=_parse_date(m.group(1)); 
+        if published: break
+    m=re.search(r'(?:article:modified_time|dateModified)["\']?[^>]*?(\d{4}-\d{2}-\d{2})',html_text,re.I)
+    if m: updated=m.group(1)
+    vis=_clean(re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>"," ",html_text),60000)
+    if not published:
+        m=re.search(r"(?:published|posted)\s*(?:on\s*)?:?\s*(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})",vis,re.I)
+        if m: published=_parse_date(m.group(1))
+    if not published:
+        # Standalone visible date near top of article (OpenAI style: title then
+        # "March 14, 2023", no label). Only first 4000 visible chars.
+        _body0=re.sub(r"(?is)<(script|style|nav|header|footer|noscript|svg|form)[^>]*>.*?</\1>"," ",html_text)
+        _paras0=[_clean(x,300) for x in re.findall(r"(?is)<p[^>]*>(.*?)</p>",_body0)][:5]
+        m=None
+        for _para in _paras0:
+            m=re.fullmatch(r"((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})",_para.strip())
+            if m: break
+        if m: published=_parse_date(m.group(1))
+    if not updated:
+        m=re.search(r"(?:updated|modified)\s*(?:on\s*)?:?\s*((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})",vis,re.I)
+        if m: updated=_parse_date(m.group(1))
+    body=re.sub(r"(?is)<(script|style|nav|header|footer|noscript|svg|form)[^>]*>.*?</\1>"," ",html_text)
+    headings=[_clean(h,160) for h in re.findall(r"(?is)<h[1-3][^>]*>(.*?)</h[1-3]>",body)]
+    headings=[h for h in headings if len(h)>=3][:20]
+    paras=[_clean(x,1200) for x in re.findall(r"(?is)<p[^>]*>(.*?)</p>",body)]
+    paras=[x for x in paras if len(x)>=40][:60]
+    excerpt_source="paragraphs"
+    if len(" ".join(paras)) < 400:
+        # v10.1 JS/homepage fallback: meta description + JSON-LD
+        # description/articleBody/headline — real page-declared text only,
+        # never snippets, never invented. Generic scripts are NOT read.
+        extra=[]
+        for pat in (r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)',
+                    r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)',
+                    r'<meta[^>]+name=["\']twitter:description["\'][^>]+content=["\']([^"\']+)'):
+            v=meta(pat)
+            if v and v not in extra: extra.append(v)
+        for block in re.findall(r'(?is)<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html_text):
+            try: data=json.loads(block)
+            except Exception: continue
+            stack=[data]
+            while stack:
+                node=stack.pop()
+                if isinstance(node,dict):
+                    for k in ("articleBody","description","headline"):
+                        v=node.get(k)
+                        if isinstance(v,str) and len(_clean(v,1200))>=40 and _clean(v,1200) not in extra:
+                            extra.append(_clean(v,1200))
+                    stack.extend(node.values())
+                elif isinstance(node,list): stack.extend(node)
+        if extra:
+            paras=extra+paras; excerpt_source="meta/json-ld fallback + paragraphs"
+    excerpt=" ".join(paras)[:4000] if paras else _clean(body,4000)
+    sentences=re.split(r"(?<=[.!?])\s+",excerpt)
+    stats=[x.strip() for x in sentences if re.search(r"\d+(?:\.\d+)?\s*(?:%|percent|million|billion|experts|users)",x,re.I)][:10]
+    quotes=[_clean(q,400) for q in re.findall(r"(?is)<blockquote[^>]*>(.*?)</blockquote>",body) if len(_clean(q,400))>=20][:5]
+    return {"title":title,"author":author or None,"published_date":published,
+            "updated_date":updated,"headings":headings,"paragraphs":paras,
+            "statistics":stats,"quotes":quotes,"excerpt":excerpt,
+            "excerpt_source":excerpt_source}
+
+def relevant_passages(query, paragraphs, max_n=6):
+    terms=_terms(query); scored=[]
+    for i,para in enumerate(paragraphs or []):
+        low=para.lower(); score=sum(2 if t in low else 0 for t in terms)
+        if re.search(r"\d+(?:\.\d+)?\s*%",para): score+=2
+        if i<3: score+=1
+        scored.append((score,i,para))
+    scored.sort(key=lambda x:(-x[0],x[1]))
+    chosen=sorted(scored[:max_n],key=lambda x:x[1])
+    return [p for _,_,p in chosen]
+
+def verify_claims(text, citations):
+    return verify_claims_v96(text, citations)
+
+VERIFY_METHOD = ("deterministic evidence matching (dates/numbers/names/URLs/citation "
+                 "overlap against fetched page text) — NOT semantic verification; "
+                 "a supported label means matching evidence was found, not that "
+                 "the claim's meaning was understood or proven true")
+
+def _sentences(text):
+    return [x.strip() for x in re.split(r"(?<=[.!?])\s+", text or "") if len(x.strip()) >= 25]
+
+def _content_words(text):
+    return [w for w in re.findall(r"[a-z0-9]{3,}", (text or "").lower())
+            if w not in STOP and w not in {"source","sources","according","published","research"}]
+
+def assess_source_quality(src, query=""):
+    """Transparent heuristic — never auto-trusts official sources."""
+    host = (urlparse(src.get("url","")).hostname or "").lower()
+    reasons, limitations = [], []
+    if host.endswith((".gov",".gov.bd",".edu",".ac.bd",".mil")):
+        kind, score = "official/institutional", 70; reasons.append("government/education domain")
+        limitations.append("official sources can still be outdated, incomplete or self-interested")
+    elif host.endswith(".org"):
+        kind, score = "organisation", 60; reasons.append(".org domain")
+    elif any(k in host for k in ("wikipedia","who.int","un.org","worldbank","reuters","apnews","bbc.")):
+        kind, score = "reputable secondary/reference", 65; reasons.append("recognised reference/news domain")
+    else:
+        kind, score = "secondary/unknown", 45; reasons.append("unclassified domain — treat with caution")
+    if src.get("url","").startswith("https://"): score += 5; reasons.append("https")
+    pd = src.get("published_date")
+    freshness = "unknown (no date stated on page)"
+    if pd:
+        try:
+            age = (datetime.now(timezone.utc).date() - datetime.fromisoformat(pd).date()).days
+            freshness = f"{age} days old"
+            if age <= 365: score += 10; reasons.append("published within a year")
+            elif age > 1825: score -= 10; limitations.append("source is over 5 years old — may be outdated")
+        except Exception: pass
+    else:
+        limitations.append("no publication date on page — freshness cannot be verified")
+    ok, hits = _relevant(query, src.get("title",""), src.get("excerpt","")) if query else (True, [])
+    if query and ok: score += 5; reasons.append(f"relevant: {len(hits)} query terms in page")
+    if not src.get("fetch_ok"): score = min(score, 20); limitations.append("page not successfully fetched")
+    return {"kind": kind, "score": max(0, min(100, score)), "freshness": freshness,
+            "reasons": reasons, "limitations": limitations,
+            "note": "heuristic only — not a truth verdict"}
+
+def detect_contradictions(citations):
+    """Candidate contradictions: same-context sentences with different % values.
+    Deterministic keyword overlap only — labelled candidates, not proof."""
+    out, fetched = [], [c for c in citations if c.get("fetch_ok")]
+    def pct_sents(c):
+        return [(float(m.group(1)), s) for s in _sentences(c.get("excerpt",""))
+                for m in [re.search(r"(\d+(?:\.\d+)?)\s*%", s)] if m]
+    for i in range(len(fetched)):
+        for j in range(i+1, len(fetched)):
+            for va, sa in pct_sents(fetched[i]):
+                for vb, sb in pct_sents(fetched[j]):
+                    if va == vb: continue
+                    shared = set(_content_words(sa)) & set(_content_words(sb))
+                    shared = {w for w in shared if not w.isdigit()}
+                    if len(shared) >= 3:
+                        out.append({"sources": [fetched[i].get("n"), fetched[j].get("n")],
+                                    "values": [f"{va:g}%", f"{vb:g}%"],
+                                    "shared_context": sorted(shared)[:8],
+                                    "note": "candidate contradiction (deterministic match) — read both sources"})
+    # dedupe
+    seen, uniq = set(), []
+    for o in out:
+        k = (tuple(o["sources"]), tuple(sorted(o["values"])))
+        if k not in seen: seen.add(k); uniq.append(o)
+    return uniq[:10]
+
+def verify_claims_v96(text, citations):
+    """Extended deterministic claim check. See VERIFY_METHOD for limits."""
+    fetched = [c for c in citations if c.get("fetch_ok")]
+    corpus_by_n = {c.get("n"): (c.get("excerpt","") + " " + str(c.get("published_date") or "")).lower() for c in fetched}
+    corpus = " ".join(corpus_by_n.values())
+    urls = {c.get("url") for c in fetched}
+    unsupported, claims = [], []
+    def flag(claim, reason):
+        unsupported.append({"claim": claim[:200], "reason": reason})
+    for num in sorted(set(re.findall(r"\d+(?:\.\d+)?\s*%", text or ""))):
+        if num.replace(" ","").lower() not in corpus.replace(" ",""):
+            flag(num, "percentage not found in fetched sources (incorrect or unsupported number)")
+    for d in sorted(set(re.findall(r"(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}", text or ""))):
+        iso = _parse_date(d)
+        if iso and iso not in corpus and d.lower() not in corpus:
+            flag(d, "date not found in fetched sources (incorrect or unsupported date)")
+    for u in sorted(set(re.findall(r"https?://[^\s)\]]+", text or ""))):
+        if u.rstrip(".,") not in urls:
+            flag(u, "URL not among fetched sources")
+    # Proper names not present in any fetched source
+    _months = {"January","February","March","April","May","June","July","August","September","October","November","December"}
+    _starters = {"Published","According","The","This","It","In","On","For","Source","Research"}
+    for name in sorted(set(re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", text or ""))):
+        if set(name.split()) & _months or name.split()[0] in _starters: continue
+        if name.lower() not in corpus and name not in ("AI LIFE RESCUE",):
+            flag(name, "name not found in fetched sources (possible incorrect name)")
+    # Per-sentence support
+    for sent in _sentences(text):
+        cites = [int(x) for x in re.findall(r"\[(\d+)\]", sent)]
+        bad_cites = [n for n in cites if n not in corpus_by_n]
+        if bad_cites:
+            flag(sent, f"citation [{bad_cites[0]}] does not match any fetched source")
+        words = set(_content_words(re.sub(r"\[\d+\]", "", sent)))
+        if re.search(r"\b(latest|current|today|recently|newest)\b", sent, re.I):
+            dates = [c.get("published_date") for c in fetched if c.get("published_date")]
+            recent = False
+            for pd in dates:
+                try:
+                    if (datetime.now(timezone.utc).date() - datetime.fromisoformat(pd).date()).days <= 365:
+                        recent = True
+                except Exception: pass
+            if not recent:
+                flag(sent, "claims latest/current but no fetched source is dated within a year (possibly outdated)")
+        if len(words) < 6: continue  # fragments checked by date/number rules above
+        best_n, best = None, 0.0
+        for n, corp in corpus_by_n.items():
+            cw = set(_content_words(corp))
+            ratio = len(words & cw) / max(1, len(words))
+            if ratio > best: best, best_n = ratio, n
+        if cites and cites[0] in corpus_by_n:
+            cw = set(_content_words(corpus_by_n[cites[0]]))
+            cited_ratio = len(words & cw) / max(1, len(words))
+        else:
+            cited_ratio = best
+        status = "supported" if cited_ratio >= 0.55 else "partially_supported" if cited_ratio >= 0.3 else "unsupported"
+        claims.append({"claim": sent[:250], "status": status,
+                       "evidence_source": cites[0] if cites else best_n,
+                       "evidence_overlap": round(cited_ratio, 2)})
+        if status == "unsupported":
+            flag(sent, "unsupported factual statement: little matching evidence in fetched sources")
+        elif status == "partially_supported":
+            flag(sent, "only partially supported by cited/fetched source evidence")
+    # dedupe unsupported by claim+reason
+    seen, uniq = set(), []
+    for u in unsupported:
+        k = (u["claim"], u["reason"])
+        if k not in seen: seen.add(k); uniq.append(u)
+    return {"passed": not uniq, "unsupported_claims": uniq, "claims": claims,
+            "method": VERIFY_METHOD,
+            "contradictions": detect_contradictions(citations)}
+
+
+def fetch_source(result, getter=None):
+    """Fetch one search result page (SSRF-guarded). Failure is reported,
+    never hidden: fetch_ok=False and the excerpt stays empty."""
+    getter = getter or safe_get
+    src = {**result, "fetch_ok": False, "status": None, "published_date": None,
+           "excerpt": "", "fetched_at": _now(), "fetch_error": None}
+    try:
+        page = getter(result["url"], timeout=15, headers=UA)
+        src["status"] = getattr(page, "status_code", None)
+        if src["status"] and src["status"] >= 400:
+            src["fetch_error"] = f"HTTP {src['status']}"
+            return src
+        info = extract_page(page.text, result["url"])
+        src.update(fetch_ok=len(info["excerpt"]) >= 120, published_date=info["published_date"],
+                   updated_date=info.get("updated_date"), author=info.get("author"),
+                   headings=info.get("headings",[]), paragraphs=info.get("paragraphs",[]),
+                   statistics=info.get("statistics",[]), quotes=info.get("quotes",[]),
+                   excerpt_source=info.get("excerpt_source"),
+                   excerpt=info["excerpt"])
+        if info["title"]:
+            src["title"] = info["title"]
+        if not src["fetch_ok"]:
+            src["fetch_error"] = "page fetched but no substantial readable text extracted"
+    except Exception as e:
+        src["fetch_error"] = str(e)[:200]
+    return src
+
+
+STOP = {"the","a","an","and","or","of","to","in","on","for","with","what","how","why","when","latest","news","show","me","about","is","are","from","this","that"}
+# Small deterministic Bangla/Banglish -> English research-term map so a Bangla
+# query can still match English source pages (not translation, keyword only).
+BN_TERMS = {"গবেষণা":"research","কৃত্রিম":"artificial","বুদ্ধিমত্তা":"intelligence","প্রযুক্তি":"technology",
+ "স্বাস্থ্য":"health","শিক্ষা":"education","অর্থনীতি":"economy","জলবায়ু":"climate","খবর":"news",
+ "সর্বশেষ":"latest","তারিখ":"date","প্রকাশিত":"published","তথ্য":"information","উৎস":"source",
+ "gobeshona":"research","kritrim":"artificial","buddhimotta":"intelligence","projukti":"technology",
+ "shastho":"health","shikkha":"education","orthoniti":"economy","jolobayu":"climate","khobor":"news",
+ "shorboshesh":"latest","tarikh":"date","prokashito":"published","tottho":"information","utsho":"source",
+ "ki":"what","kobe":"when","kivabe":"how","keno":"why"}
+def _terms(query):
+    out=[]
+    for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", (query or "").lower()):
+        if w in STOP: continue
+        out.append(BN_TERMS.get(w, w))
+    return out
+SYNONYMS = {"ai": ["ai", "artificial intelligence", "chatgpt", "gpt", "gemini", "llm"],
+            "news": ["news", "announcement", "announced", "release", "released", "update", "launch"],
+            "announcement": ["announcement", "announced", "news", "release", "launch"],
+            "latest": ["latest", "new", "announced", "release", "update"],
+            "model": ["model", "gpt", "llm", "chatbot"],
+            "december": ["december", "dec"], "january": ["january", "jan"]}
+def _relevant(query, title, excerpt):
+    # v10.1: synonym groups (ai~artificial intelligence, news~announcement)
+    # and a month+year date counts as ONE evidence group, so a dated AI
+    # article is relevant while an undated homepage still is not.
+    raw = [w for w in re.findall(r"[a-z0-9]{2,}", (query or "").lower())]
+    terms = [t for t in _terms(query) if t not in ("official","website","site","homepage","online")]
+    for w in ("news", "latest"):
+        if w in raw and w not in terms: terms.append(w)
+    if not terms:
+        return True, []
+    hay = " " + (title + " " + excerpt).lower() + " "
+    hits, date_terms = [], []
+    for t in terms:
+        if re.fullmatch(r"(19|20)\d\d", t) or t in SYNONYMS and t in (
+                "december", "january", "february", "march", "april", "may", "june",
+                "july", "august", "september", "october", "november"):
+            date_terms.append(t); continue
+        if any(re.search(r"\b" + re.escape(v) + r"\b", hay) for v in SYNONYMS.get(t, [t])):
+            hits.append(t)
+    if date_terms and any(re.search(r"\b" + re.escape(v) + r"\b", hay)
+                          for t in date_terms for v in SYNONYMS.get(t, [t])):
+        hits.append("date:" + "/".join(date_terms))
+    groups = len([t for t in terms if t not in date_terms]) + (1 if date_terms else 0)
+    return len(hits) >= min(2, groups), hits
+
+def expand_query(query):
+    """v10.1 deterministic query variants for generic/news queries.
+    Original first; synonyms + announcement/release phrasing after."""
+    q = re.sub(r"\s+", " ", (query or "")).strip()
+    if not q: return []
+    out = [q]
+    low = q.lower()
+    month_year = re.search(r"(january|february|march|april|may|june|july|august|"
+                           r"september|october|november|december)\s+(?:\d{1,2},?\s+)?((?:19|20)\d\d)", low)
+    topic = re.sub(r"\b(news|latest|today|update|updates)\b", " ", low)
+    topic = re.sub(r"(january|february|march|april|may|june|july|august|september|"
+                   r"october|november|december)\s+(?:\d{1,2},?\s+)?(?:19|20)\d\d", " ", topic)
+    topic = re.sub(r"\s+", " ", topic).strip(" ,")
+    when = f"{month_year.group(1)} {month_year.group(2)}" if month_year else ""
+    if topic:
+        for cand in (f"{topic} announcement {when}", f"{topic} release {when}",
+                     f"{topic} news {when}"):
+            cand = re.sub(r"\s+", " ", cand).strip()
+            if cand.lower() not in [x.lower() for x in out]: out.append(cand)
+        if re.search(r"\bai\b", topic):
+            cand = re.sub(r"\bai\b", "artificial intelligence", topic) + f" announcement {when}"
+            cand = re.sub(r"\s+", " ", cand).strip()
+            if cand.lower() not in [x.lower() for x in out]: out.append(cand)
+    return out[:4]
+
+def _candidate_rank(query, r):
+    """Article-like, on-topic candidates first; bare homepages last."""
+    url = r.get("url", ""); path = urlparse(url).path or "/"
+    score = 0
+    if path in ("", "/"): score -= 5
+    if len([p for p in path.split("/") if p]) >= 2: score += 2
+    if re.search(r"/(news|blog|article|index|post|story|20\d\d)/", path): score += 3
+    ok, hits = _relevant(query, r.get("title", ""), r.get("snippet", ""))
+    score += 2 * len(hits)
+    return -score
+
+
+URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+def extract_urls(text):
+    """URLs explicitly supplied in the request — these must be fetched
+    directly, never sent to a search engine as keywords (v9.4: 'fetch
+    https://openai.com/index/gpt-4/' searched for the word 'fetch')."""
+    urls=[]
+    for u in URL_RE.findall(text or ""):
+        u=u.rstrip(".,;:!?")
+        if u not in urls: urls.append(u)
+    return urls[:5]
+
+def research_live(query, max_sources=5, search_fn=None, getter=None):
+    """Search + fetch each source individually with QC (v9.3) and v10.1
+    generic-query rescue: expanded query variants, up to 20 candidates
+    merged across providers, article-like ranking, retry with the next
+    variant / other providers while fewer than 3 valid sources fetched.
+    Facts only from fetched page content; honest counts; never fake."""
+    if search_fn is None:
+        def search_fn(q, n):
+            try:
+                return search_web(q, n, merge=True)
+            except TypeError:  # substituted search_web without merge support
+                return search_web(q, n)
+    base = {"query": query, "sources": [], "citations": [], "verified_facts": [],
+            "providers_tried": [], "retrieved_at": _now(), "provider": None,
+            "search_results_count": 0, "unique_sources_count": 0,
+            "fetched_pages_count": 0, "rejected_sources": [],
+            "insufficient_evidence": True, "direct_urls": extract_urls(query),
+            "query_variants": []}
+    direct = [{"url": u, "title": u, "snippet": "",
+               "provider": "Direct URL (user-supplied)", "direct": True}
+              for u in base["direct_urls"]]
+    remainder = URL_RE.sub(" ", query or "")
+    remainder = re.sub(r"\b(fetch|open|read|visit|research|summarize|summarise|check|this|url|link|page|please)\b", " ", remainder, flags=re.I).strip()
+    variants = expand_query(remainder) if remainder and len(_terms(remainder)) >= 1 else []
+    if remainder and len(_terms(remainder)) < 2 and not direct:
+        variants = expand_query(remainder)
+    base["query_variants"] = variants
+    citations, rejected, seen_excerpts = [], [], set()
+    seen_keys, seen_titles = set(), set()
+    tried_all, providers_used, total_results, fetch_attempts = [], [], 0, 0
+    MAX_CANDIDATES, MAX_FETCH = 20, 20
+
+    def fetched_count():
+        return sum(1 for c in citations if c["fetch_ok"])
+
+    def process(candidates):
+        nonlocal fetch_attempts
+        for r in sorted(candidates, key=lambda r: _candidate_rank(query, r)):
+            if fetched_count() >= max_sources or fetch_attempts >= MAX_FETCH:
+                break
+            fetch_attempts += 1
+            src = fetch_source(r, getter=getter)
+            if not src["fetch_ok"]:
+                rejected.append({"url": src["url"], "title": src["title"],
+                                 "reason": "fetch failed: " + (src["fetch_error"] or "unreadable")})
+                citations.append({"n": len(citations) + 1, **src}); continue
+            ok, hits = (True, []) if r.get("direct") else _relevant(query, src["title"], src["excerpt"])
+            if not ok:
+                src["fetch_ok"] = False
+                rejected.append({"url": src["url"], "title": src["title"],
+                                 "reason": "irrelevant: page content lacks query evidence terms"})
+                citations.append({"n": len(citations) + 1, **src}); continue
+            ekey = _norm_title(src["excerpt"])
+            if ekey in seen_excerpts:
+                src["fetch_ok"] = False
+                rejected.append({"url": src["url"], "title": src["title"],
+                                 "reason": "duplicate page content (repeated snippet/excerpt)"})
+                citations.append({"n": len(citations) + 1, **src}); continue
+            seen_excerpts.add(ekey)
+            try:
+                src["quality"] = assess_source_quality(src, query)
+            except Exception:
+                src["quality"] = None
+            citations.append({"n": len(citations) + 1, **src})
+
+    def fresh(results):
+        out = []
+        for r in results or []:
+            url = (r.get("url") or "").strip()
+            if not url.startswith(("http://", "https://")):
+                continue
+            key, tkey = canonical_url(url), _norm_title(r.get("title"))
+            if key in seen_keys or (tkey and len(tkey) > 8 and tkey in seen_titles):
+                rejected.append({"url": url, "title": r.get("title", ""),
+                                 "reason": "duplicate (canonical URL or normalized title)"})
+                continue
+            if len(seen_keys) >= MAX_CANDIDATES:
+                break
+            seen_keys.add(key)
+            if tkey: seen_titles.add(tkey)
+            out.append({"url": url, "title": _clean(r.get("title"), 200) or url,
+                        "snippet": _clean(r.get("snippet"), 500),
+                        "provider": r.get("provider", ""), "direct": bool(r.get("direct"))})
+        return out
+
+    if direct:
+        process(fresh(direct))
+    search_error = None
+    empty_variants = 0
+    seen_result_sets = set()
+    for variant in variants:
+        if fetched_count() >= max_sources or fetch_attempts >= MAX_FETCH:
+            break
+        if citations and fetched_count() >= 3 and variant != variants[0]:
+            break  # enough valid sources; do not burn more providers
+        try:
+            results, tried = search_fn(variant, MAX_CANDIDATES)
+        except Exception as e:
+            search_error = str(e)[:400]
+            tried_all.append({"provider": "search", "ok": False, "error": search_error[:200],
+                              "query": variant})
+            break
+        tried_all.extend({**t, "query": variant} for t in (tried or []))
+        _set = frozenset(canonical_url(r.get("url", "")) for r in results or [])
+        if _set not in seen_result_sets:
+            seen_result_sets.add(_set); total_results += len(results or [])
+        for r in results or []:
+            if r.get("provider") and r["provider"] not in providers_used:
+                providers_used.append(r["provider"])
+        new = fresh(results)
+        if not new:
+            empty_variants += 1
+            if empty_variants >= 2:
+                break  # phrasings keep returning the same set — stop honestly
+            continue
+        empty_variants = 0
+        process(new)
+    base["providers_tried"] = tried_all
+    base["search_results_count"] = total_results + len(direct)
+    base["unique_sources_count"] = len(seen_keys)
+    if direct and "Direct URL (user-supplied)" not in providers_used:
+        providers_used.insert(0, "Direct URL (user-supplied)")
+    provider = " + ".join(providers_used) or None
+    base["provider"] = provider
+    if not citations:
+        return {**base, "live": False,
+                "error": search_error or "Search returned no sources (offline, blocked, or no matches).",
+                "summary": "Live research unavailable — no sources found, "
+                           "so nothing was researched or fabricated."}
+    verified = [{"n": c["n"], "title": c["title"], "url": c["url"],
+                 "published_date": c["published_date"], "updated_date": c.get("updated_date"),
+                 "author": c.get("author"), "headings": c.get("headings",[]),
+                 "statistics": c.get("statistics",[]), "quotes": c.get("quotes",[]),
+                 "passages": relevant_passages(query, c.get("paragraphs",[])),
+                 "source_quality": c.get("quality"),
+                 "fact_excerpt": " ".join(relevant_passages(query, c.get("paragraphs",[])))[:1500] or c["excerpt"][:500]}
+                for c in citations if c["fetch_ok"]]
+    fetched = len(verified)
+    insufficient = fetched < 3 and not (base["direct_urls"] and any(c["fetch_ok"] and c.get("direct") for c in citations))
+    return {**base, "live": True, "sources": citations, "citations": citations,
+            "verified_facts": verified, "rejected_sources": rejected,
+            "fetched_pages_count": fetched, "insufficient_evidence": insufficient,
+            "contradictions": detect_contradictions(citations),
+            "confidence": ("insufficient evidence" if insufficient else
+                           "moderate (deterministic evidence matching only)" if fetched >= 3 else "low"),
+            "verification_method": VERIFY_METHOD,
+            "engine": provider or "unknown provider",
+            "error": None,
+            "summary": ("Insufficient evidence — only %d valid fetched source(s); "
+                        "at least 3 are required, so no conclusion is drawn." % fetched)
+                       if insufficient else None}
