@@ -181,4 +181,4 @@ def test_media_status_honest_limit():
     c = TestClient(app)
     d = c.get("/api/v115/media/status").json()
     assert "NOT AI video generation" in d["honest_limit"]
-    assert d["badge"] == "v12.4.1"
+    assert d["badge"] == "v12.5.0"

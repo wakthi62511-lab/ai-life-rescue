@@ -34,7 +34,8 @@ from backend.identity import identity_answer, with_identity
 
 PUBLIC_API = {"/api/health", "/api/health/live", "/api/health/ready", "/api/auth/status",
               "/api/auth/register", "/api/auth/login", "/api/auth/password-reset",
-              "/api/emergency/resources", "/api/v120/plans"}
+              "/api/emergency/resources", "/api/v120/plans",
+              "/api/auth/oauth/status"}
 CSRF_EXEMPT = {"/api/auth/register", "/api/auth/login", "/api/auth/password-reset"}
 
 import logging as _logging
@@ -124,7 +125,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 return resp
         if path.startswith("/api/") and rate_limited(f"api:{ip}", API_LIMIT, API_WINDOW):
             resp = JSONResponse({"detail": "Rate limit exceeded. Slow down and retry shortly."}, status_code=429)
-        elif path.startswith("/api/") and path not in PUBLIC_API and not path.startswith("/api/v11/shared/"):
+        elif path.startswith("/api/") and path not in PUBLIC_API and not path.startswith("/api/v11/shared/") and not (
+                path.startswith("/api/auth/oauth/") and path.endswith(("/start", "/callback"))):
             user = session_user(request)
             set_current_user(user)
             if not user:
@@ -712,7 +714,8 @@ def integrations():
         {"name": "Browser automation (Playwright)", "status": "PARTIALLY WORKING" if pw else "REQUIRES EXTERNAL SERVER", "detail": "Installed; Chromium may need: python -m playwright install chromium. Requests fallback labelled.", "cost": "free/open-source"},
         {"name": "Voice (Web Speech)", "status": "PARTIALLY WORKING", "detail": "Needs Chrome/Edge mic + voice pack; bn-BD depends on browser.", "cost": "free"},
         {"name": "Scheduler", "status": "PARTIALLY WORKING", "detail": "Background due-run + v9 safe workflows (allowlisted local actions, history, retry). Sensitive actions never automated.", "cost": "free"},
-        {"name": "Studio image", "status": "PLACEHOLDER", "detail": "Local PIL art, NOT AI diffusion. Real AI image needs A1111/SD (heavy on RX 580).", "cost": "free"},
+        {"name": "Studio image", "status": "PARTIALLY WORKING", "detail": "AI image via Pollinations free API (no key, rate-limited) + local PIL art labelled not AI diffusion.", "cost": "free"},
+        {"name": "Social login (Google/Facebook)", "status": "WORKING" if (_os.environ.get("GOOGLE_CLIENT_ID") or _os.environ.get("FACEBOOK_CLIENT_ID")) else "REQUIRES CREDENTIALS", "detail": "Set GOOGLE_CLIENT_ID/SECRET or FACEBOOK_CLIENT_ID/SECRET env vars (free OAuth app). Disabled honestly until then.", "cost": "free"},
         {"name": "Studio video", "status": "PARTIALLY WORKING", "detail": "Real ffmpeg slideshow MP4" if _sh.which("ffmpeg") else "ffmpeg not found — install ffmpeg for slideshow MP4. Not AI video.", "cost": "free"},
         {"name": "SQLite database", "status": "WORKING", "detail": "Local, per-user isolation.", "cost": "free"},
         {"name": "HTTPS / public hosting", "status": "NOT IMPLEMENTED", "detail": "Prepared examples only; localhost-only until owner approves domain/go-live.", "cost": "—"},
@@ -768,6 +771,9 @@ from backend.v118 import router as v118_router
 app.include_router(v118_router)
 from backend.v120 import router as v120_router
 app.include_router(v120_router)
+from backend.v125 import router as v125_router, ensure_tables as _v125_init
+app.include_router(v125_router)
+_v125_init()
 
 @app.get("/landing")
 def landing_page():

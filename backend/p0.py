@@ -228,6 +228,12 @@ def register(body: AuthIn, request: Request):
         plan = _ensure_subscription(uid)["plan"]
     except Exception:
         plan = None  # registration must not fail on plan bookkeeping
+    if email:
+        try:
+            from backend.v125 import notify_welcome
+            notify_welcome(email, username)  # no-op unless SMTP configured
+        except Exception:
+            pass
     token, csrf = create_session(uid)
     return _set_auth_cookies(JSONResponse({"ok": True, "username": username, "role": role,
                                            "email": email, "plan": plan, "csrf_token": csrf}), token, csrf, request)

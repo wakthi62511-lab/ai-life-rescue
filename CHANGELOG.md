@@ -1,5 +1,26 @@
 # Changelog
 
+## v12.5.0 — 2026-12-14
+- Advance features, all free/env-gated, no payment activation, no fake:
+  Google + Facebook OAuth login (authorization-code, state-checked,
+  account linking by verified email, first-account-admin rule) enabled
+  only with GOOGLE_CLIENT_ID/SECRET resp. FACEBOOK_CLIENT_ID/SECRET env
+  vars; honest NOT-configured status + setup steps until then, password
+  login unchanged. Voice chat mode (browser SpeechRecognition +
+  speechSynthesis, Bangla/English, auto-send + auto-read + listen again,
+  graceful unsupported message). AI image generation in Studio via
+  Pollinations free image API (flux/turbo, no key, server-side fetch,
+  rate-limited, honest limits; local PIL art kept and labelled).
+  Email notifications via SMTP env (welcome on signup, feedback to
+  ALR_FEEDBACK_EMAIL, admin test-send; disabled honestly when unset;
+  in-app feedback always saved). Stronger free models in selector
+  (Pollinations openai-large/mistral/deepseek, OVH Llama 3.3 70B /
+  gpt-oss-120b / Llama 3.1 405B / Qwen3-Coder; unavailable ones fall
+  through). PWA from app origin: manifest with shortcuts+screenshots,
+  service worker (API never cached), icons; Play Store TWA readiness
+  (/.well-known/assetlinks.json from ALR_ANDROID_PACKAGE/SHA256 env,
+  PLAY_STORE_TWA.md; not submitted, Play fee is owner's decision).
+
 ## v12.4.1 — 2026-12-13
 - Provider fallthrough fix: if the selected/default cloud provider fails
   (e.g. masked/invalid OpenRouter key), chat automatically tries the rest

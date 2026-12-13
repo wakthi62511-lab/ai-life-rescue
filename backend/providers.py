@@ -1,4 +1,4 @@
-"""Cloud AI providers (v12.4.1) — Groq primary, then Gemini, OpenRouter,
+"""Cloud AI providers (v12.5.0) — Groq primary, then Gemini, OpenRouter,
 GitHub Models (RETIRED, disabled by default), Ember, then NO-KEY free
 fallbacks Pollinations + OVHcloud anonymous (before Ollama/offline).
 
@@ -73,15 +73,18 @@ CATALOG = [
     {"id": "pollinations", "name": "Pollinations (free, no key, limited)",
      "key_env": (), "no_key": True, "chat_path": "",
      "base_url": "https://text.pollinations.ai/openai",
-     "model_env": "POLLINATIONS_MODEL", "models": ["openai-fast", "openai"],
+     "model_env": "POLLINATIONS_MODEL", "models": ["openai-fast", "openai", "openai-large", "mistral", "deepseek"],
      "note": ("Free no-key fallback: about 100 replies/day per IP, at least "
-              "45 seconds apart, best-effort legacy API. Limit replies are "
-              "treated as errors, never shown as AI answers.")},
+              "45 seconds apart, best-effort legacy API. Larger models "
+              "(openai-large/mistral/deepseek) listed when available; "
+              "unavailable ones fall through automatically. Limit replies "
+              "are treated as errors, never shown as AI answers.")},
     {"id": "ovh", "name": "OVHcloud (free anonymous, no key)",
      "key_env": (), "no_key": True,
      "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
      "model_env": "OVH_MODEL",
-     "models": ["gpt-oss-20b", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b"],
+     "models": ["gpt-oss-20b", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b",
+                "Meta-Llama-3_1-405B-Instruct", "Qwen3-Coder-30B-A3B-Instruct"],
      "note": ("Free anonymous fallback: 2 requests/minute per IP per model, "
               "best-effort. No account/key/card; prompts go to OVHcloud EU.")},
 ]

@@ -19,8 +19,8 @@ TUNNEL = "meals-penetration-outdoors-marc.trycloudflare.com"
 
 def test_version_badge_v119():
     c = TestClient(app)
-    assert c.get("/api/health").json()["version"] == "12.4.1"
-    assert ">v12.4.1<" in HTML
+    assert c.get("/api/health").json()["version"] == "12.5.0"
+    assert ">v12.5.0<" in HTML
 
 
 def test_trycloudflare_host_allowed():
@@ -29,7 +29,7 @@ def test_trycloudflare_host_allowed():
     assert host_allowed("ABC.trycloudflare.com.")
     c = TestClient(app)
     r = c.get("/api/health", headers={"host": TUNNEL})
-    assert r.status_code == 200 and r.json()["version"] == "12.4.1"
+    assert r.status_code == 200 and r.json()["version"] == "12.5.0"
     assert c.get("/", headers={"host": TUNNEL}).status_code == 200
 
 
