@@ -84,7 +84,7 @@ def test_variant_retry_until_three_fetched():
 
 
 def test_badge_v101():
-    assert ">v12.4<" in open("frontend/index.html", encoding="utf-8").read()
+    assert ">v12.4.1<" in open("frontend/index.html", encoding="utf-8").read()
 
 
 @pytest.mark.live

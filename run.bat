@@ -1,8 +1,8 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title AI Life Rescue v12.4 - Run
-REM v12.4: no parenthesized blocks, CRLF line endings required.
+title AI Life Rescue v12.4.1 - Run
+REM v12.4.1: no parenthesized blocks, CRLF line endings required.
 cd /d "%~dp0"
 if not exist "backend\main.py" if exist "ai-life-rescue\backend\main.py" cd /d "%~dp0ai-life-rescue"
 if exist "requirements.txt" goto :requirements_ok
@@ -45,7 +45,7 @@ set "OLLAMA_STREAM_IDLE_TIMEOUT=180"
 set "OLLAMA_NUM_CTX=4096"
 set "OLLAMA_NUM_PREDICT=512"
 set "OLLAMA_KEEP_ALIVE=30m"
-echo Starting AI LIFE RESCUE v12.4 at http://127.0.0.1:8000
+echo Starting AI LIFE RESCUE v12.4.1 at http://127.0.0.1:8000
 echo Stop with Ctrl+C in this window.
 start "" /min cmd /c "for /l %%i in (1,1,30) do (curl -s -m 2 http://127.0.0.1:8000/api/health | findstr /C:\"ok\" >nul && start http://127.0.0.1:8000 && exit) & timeout /t 2 /nobreak >nul"
 ".venv\Scripts\python.exe" -m uvicorn backend.main:app --host 127.0.0.1 --port 8000

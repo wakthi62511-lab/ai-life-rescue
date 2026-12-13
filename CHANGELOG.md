@@ -1,5 +1,13 @@
 # Changelog
 
+## v12.4.1 — 2026-12-13
+- Provider fallthrough fix: if the selected/default cloud provider fails
+  (e.g. masked/invalid OpenRouter key), chat automatically tries the rest
+  of the chain incl. no-key Pollinations/OVH instead of going offline.
+- Masked/non-ASCII env keys are treated as no key (key_invalid in status).
+- Model selector default is now Auto (best free available); with no valid
+  key that is Pollinations. Ollama model names are not hijacked.
+
 ## v12.4.0 — 2026-12-13
 - No-key free AI fallbacks (after key providers, before Ollama/offline):
   Pollinations Classic (text.pollinations.ai/openai, openai-fast; ~100

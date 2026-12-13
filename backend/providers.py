@@ -1,4 +1,4 @@
-"""Cloud AI providers (v12.4) — Groq primary, then Gemini, OpenRouter,
+"""Cloud AI providers (v12.4.1) — Groq primary, then Gemini, OpenRouter,
 GitHub Models (RETIRED, disabled by default), Ember, then NO-KEY free
 fallbacks Pollinations + OVHcloud anonymous (before Ollama/offline).
 
@@ -100,9 +100,16 @@ def _clean_secret(value):
 
 def _entry(spec, now=None):
     key = ""
+    key_invalid = False
     for env in spec["key_env"]:
-        if _clean_secret(os.environ.get(env)):
-            key = _clean_secret(os.environ[env])
+        cand = _clean_secret(os.environ.get(env))
+        if cand:
+            # Masked paste (bullet chars / non-ASCII) can never work as a
+            # header; treat as no key so no-key fallbacks become default.
+            if all(33 <= ord(c) <= 126 for c in cand):
+                key = cand
+            else:
+                key_invalid = True
             break
     override = os.environ.get(spec["model_env"], "").strip()
     models = ([override] + [m for m in spec["models"] if m != override]) if override else list(spec["models"])
@@ -117,6 +124,7 @@ def _entry(spec, now=None):
     if spec["id"] == "meta" and key:
         usable = in_free_window(now) or os.environ.get("MODEL_ALLOW_PAID", "") == "1"
     return {"id": spec["id"], "name": spec["name"], "key": key, "key_set": bool(key),
+            "key_invalid": key_invalid,
             "key_env": spec["key_env"][0] if spec["key_env"] else "none (no key)",
             "no_key": bool(spec.get("no_key")),
             "chat_path": spec.get("chat_path", "/chat/completions"),
@@ -137,6 +145,13 @@ def cloud_providers(now=None):
 def available_models(now=None):
     """Selector list: every catalog model, flagged available only if its key is set."""
     out = []
+    primary = _primary(now)
+    out.append({"id": "auto", "provider": "auto", "provider_name": "Auto",
+                "model": primary["model"] if primary else "",
+                "label": "Auto · best free available" + (f" ({primary['id']})" if primary else ""),
+                "available": primary is not None, "key_set": False,
+                "free": True, "retired": False, "no_key": True,
+                "note": "Tries providers in order; falls through on failure."})
     for spec in CATALOG:
         e = _entry(spec, now)
         for m in e["models"]:
@@ -200,21 +215,28 @@ def provider_status(now=None):
             "model": shown["model"], "free_window": free,
             "free_until": "2026-12-15 23:59 PT", "paid_after_warning": PRICE_NOTE,
             "allow_paid": os.environ.get("MODEL_ALLOW_PAID", "") == "1",
-            "usable_now": usable, "note": note,
+            "usable_now": usable, "note": note, "default_model": "auto",
             "providers": provs, "available_models": available_models(now)}
 
 
 def _targets(model=None, now=None):
-    """(entry, model) pairs to try, in priority order."""
-    if model and ":" in model:
+    """(entry, model) pairs to try. Selected cloud provider first, then
+    automatically fall through the rest of the chain (Pollinations/OVH
+    included) instead of going offline. Unknown ids (e.g. Ollama model
+    names like llama3.2:3b) return [] so callers use Ollama."""
+    chain = []
+    for spec in CATALOG:
+        e = _entry(spec, now)
+        if e["usable_now"]:
+            chain.append((e, e["model"]))
+    if model and model != "auto" and ":" in model:
         pid, _, mname = model.partition(":")
-        for spec in CATALOG:
-            if spec["id"] == pid:
-                e = _entry(spec, now)
-                return [(e, mname)] if e["usable_now"] else []
-        return []
-    return [(_entry(spec, now), _entry(spec, now)["model"])
-            for spec in CATALOG if _entry(spec, now)["usable_now"]]
+        if pid not in {spec["id"] for spec in CATALOG}:
+            return []
+        selected = [(_entry(spec, now), mname) for spec in CATALOG
+                    if spec["id"] == pid and _entry(spec, now)["usable_now"]]
+        return selected + [(e, m) for e, m in chain if e["id"] != pid]
+    return chain
 
 
 _LIMIT_MARKERS = ("free limit reached", "payment required",

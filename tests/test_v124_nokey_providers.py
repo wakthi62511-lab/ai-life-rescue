@@ -24,7 +24,7 @@ def test_nokey_usable_without_any_key(monkeypatch):
     assert not st["key_set"] and "no key" in st["note"]
     assert "100" in st["note"]
     avail = [m for m in st["available_models"] if m["available"]]
-    assert {m["provider"] for m in avail} == {"pollinations", "ovh"}
+    assert {m["provider"] for m in avail} == {"auto", "pollinations", "ovh"}
 
 def test_pollinations_call_no_auth_header(monkeypatch):
     _clear(monkeypatch)

@@ -13,10 +13,10 @@ def _up(name, data, ctype="application/octet-stream"):
 
 
 def test_version_unified_v10():
-    assert c.get("/api/health").json()["version"] == "12.4.0"
-    assert ">v12.4<" in c.get("/").text
+    assert c.get("/api/health").json()["version"] == "12.4.1"
+    assert ">v12.4.1<" in c.get("/").text
     d = c.get("/api/v10/diagnostics").json()
-    assert d["version"] == "12.4.0" and d["badge"] == "v12.4"
+    assert d["version"] == "12.4.1" and d["badge"] == "v12.4.1"
     assert d["db_integrity"] == "ok" and "tasks" in d["tables"]
 
 
@@ -73,7 +73,7 @@ def test_windows_launchers_port_and_health_guards():
     for s in (run, setup):
         assert "127.0.0.1:8000/api/health" in s
         assert "LISTENING" in s and "Port 8000 is used by another program" in s
-    assert "v12.4" in run
+    assert "v12.4.1" in run
 
 
 def test_identity_still_exact_v10():

@@ -43,7 +43,7 @@ def test_groq_primary_and_selector(monkeypatch):
     assert st["model"] == "llama-3.3-70b-versatile"
     assert "groq-test-not-real" not in str(st)
     avail = [m for m in st["available_models"] if m["available"]]
-    assert avail and avail[0]["id"] == "groq:llama-3.3-70b-versatile"
+    assert avail and avail[0]["id"] == "auto" and avail[1]["id"] == "groq:llama-3.3-70b-versatile"
     assert any(m["provider"] == "gemini" for m in avail)
     with patch("backend.providers.requests.post", return_value=_mock("Groq reply")) as post:
         assert providers.generate("hi") == "Groq reply"
@@ -58,8 +58,10 @@ def test_selected_gemini_model_routes(monkeypatch):
         assert providers.generate("hi", model="gemini:gemini-2.5-flash-lite") == "Gemini reply"
         assert "generativelanguage.googleapis.com" in post.call_args[0][0]
         assert post.call_args[1]["json"]["model"] == "gemini-2.5-flash-lite"
-    # selected provider without key -> None, never faked
-    assert providers.generate("hi", model="openrouter:meta/muse-ember-1.1:free") is None
+    # v12.4.1: selected provider without key falls through chain, never offline
+    with patch("backend.providers.requests.post", return_value=_mock("Chain reply")) as post2:
+        assert providers.generate("hi", model="openrouter:meta/muse-ember-1.1:free") == "Chain reply"
+        assert "groq.com" in post2.call_args[0][0]
 
 def test_provider_failure_falls_through(monkeypatch):
     _clear(monkeypatch)
@@ -80,5 +82,5 @@ def test_model_override_and_v11_models(monkeypatch):
     assert "groq-test-not-real" not in str(d)
 
 def test_badge_v122():
-    assert ">v12.4<" in open("frontend/index.html", encoding="utf-8").read()
-    assert client.get("/api/health").json()["version"] == "12.4.0"
+    assert ">v12.4.1<" in open("frontend/index.html", encoding="utf-8").read()
+    assert client.get("/api/health").json()["version"] == "12.4.1"

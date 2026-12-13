@@ -20,7 +20,7 @@
 ; ============================================================================
 
 #define MyAppName "AI LIFE RESCUE"
-#define MyAppVersion "12.4.0"
+#define MyAppVersion "12.4.1"
 #define MyAppPublisher "AI LIFE RESCUE"
 #define MyAppURL "http://127.0.0.1:8000"
 
