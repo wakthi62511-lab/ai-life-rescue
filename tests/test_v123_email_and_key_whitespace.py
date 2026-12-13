@@ -1,4 +1,4 @@
-"""v12.3: env key whitespace stripping + email signup/admin users."""
+"""v12.4: env key whitespace stripping + email signup/admin users."""
 import os, tempfile
 os.environ.setdefault("ALR_DB", tempfile.mktemp(suffix=".db"))
 from unittest.mock import patch, MagicMock

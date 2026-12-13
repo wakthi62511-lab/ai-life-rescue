@@ -1,5 +1,6 @@
-"""Cloud AI providers (v12.3) — Groq primary, then Gemini, OpenRouter,
-GitHub Models (RETIRED, disabled by default), Ember.
+"""Cloud AI providers (v12.4) — Groq primary, then Gemini, OpenRouter,
+GitHub Models (RETIRED, disabled by default), Ember, then NO-KEY free
+fallbacks Pollinations + OVHcloud anonymous (before Ollama/offline).
 
 Keys ONLY from environment variables — never DB/UI/chat/code:
   GROQ_API_KEY        -> Groq (free tier, primary)
@@ -10,6 +11,11 @@ Keys ONLY from environment variables — never DB/UI/chat/code:
                          Never usable unless ALR_ENABLE_GITHUB_MODELS=1 is
                          also set (legacy/testing only — calls will fail).
   MODEL_API_KEY       -> Meta Muse Ember (free window, then paid guard)
+  (no key)            -> Pollinations Classic: free, ~100 replies/day/IP,
+                         >=45s apart, legacy/best-effort, may be deprecated
+  (no key)            -> OVHcloud AI Endpoints anonymous: free,
+                         2 requests/min/IP/model, best-effort
+  ALR_NOKEY_PROVIDERS=0 disables both no-key fallbacks.
 Model overrides (env only): GROQ_MODEL, GEMINI_MODEL, OPENROUTER_MODEL,
 GITHUB_MODELS_MODEL,
 MODEL_NAME / MODEL_BASE_URL (Ember). All providers speak the OpenAI-compatible
@@ -64,6 +70,20 @@ CATALOG = [
      "base_url": "https://api.meta.ai/v1", "model_env": "MODEL_NAME",
      "models": ["muse-ember-1.1"],
      "note": "Free through 2026-12-15 23:59 PT, then paused unless MODEL_ALLOW_PAID=1."},
+    {"id": "pollinations", "name": "Pollinations (free, no key, limited)",
+     "key_env": (), "no_key": True, "chat_path": "",
+     "base_url": "https://text.pollinations.ai/openai",
+     "model_env": "POLLINATIONS_MODEL", "models": ["openai-fast", "openai"],
+     "note": ("Free no-key fallback: about 100 replies/day per IP, at least "
+              "45 seconds apart, best-effort legacy API. Limit replies are "
+              "treated as errors, never shown as AI answers.")},
+    {"id": "ovh", "name": "OVHcloud (free anonymous, no key)",
+     "key_env": (), "no_key": True,
+     "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+     "model_env": "OVH_MODEL",
+     "models": ["gpt-oss-20b", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b"],
+     "note": ("Free anonymous fallback: 2 requests/minute per IP per model, "
+              "best-effort. No account/key/card; prompts go to OVHcloud EU.")},
 ]
 
 
@@ -89,14 +109,18 @@ def _entry(spec, now=None):
     base = spec["base_url"]
     if spec["id"] == "meta" and os.environ.get("MODEL_BASE_URL"):
         base = os.environ["MODEL_BASE_URL"].strip()
-    usable = bool(key)
+    usable = bool(key) or (bool(spec.get("no_key"))
+                           and os.environ.get("ALR_NOKEY_PROVIDERS", "1") != "0")
     if spec.get("retired"):
         # Retired upstream: a token alone must never make this "available".
         usable = bool(key) and os.environ.get("ALR_ENABLE_GITHUB_MODELS", "") == "1"
     if spec["id"] == "meta" and key:
         usable = in_free_window(now) or os.environ.get("MODEL_ALLOW_PAID", "") == "1"
     return {"id": spec["id"], "name": spec["name"], "key": key, "key_set": bool(key),
-            "key_env": spec["key_env"][0], "base_url": base.rstrip("/"),
+            "key_env": spec["key_env"][0] if spec["key_env"] else "none (no key)",
+            "no_key": bool(spec.get("no_key")),
+            "chat_path": spec.get("chat_path", "/chat/completions"),
+            "base_url": base.rstrip("/"),
             "models": models, "model": models[0], "usable_now": usable,
             "retired": bool(spec.get("retired")), "note": spec["note"]}
 
@@ -121,7 +145,8 @@ def available_models(now=None):
                         "label": f"{spec['name'].split(' (')[0]} · {m}",
                         "available": e["usable_now"], "key_set": e["key_set"],
                         "free": not e["retired"], "retired": e["retired"],
-                        "note": e["note"] if e["retired"] else ""})
+                        "no_key": e["no_key"],
+                        "note": e["note"] if (e["retired"] or e["no_key"]) else ""})
     return out
 
 
@@ -155,17 +180,20 @@ def provider_status(now=None):
     primary = next((p for p in provs if p["usable_now"]), None)
     any_key = any(p["key_set"] for p in provs)
     usable = primary is not None
-    if usable:
+    if usable and primary.get("no_key"):
+        note = (f"Real AI via {primary['name']} ({primary['model']}) — no key needed. "
+                f"{primary['note']}")
+    elif usable:
         note = f"Real AI via {primary['name']} ({primary['model']}). Free-tier rate limits apply."
     elif any_key:
         note = ("A key is set but no provider is usable now (Ember free window ended — "
                 "paused to protect $0 budget; set MODEL_ALLOW_PAID=1 to allow paid use, "
                 "or add a free GROQ_API_KEY / GEMINI_API_KEY). Ollama/offline fallback applies.")
     else:
-        note = ("No cloud AI key in env (GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY) "
-                "— cloud AI off, Ollama/offline fallback applies. Never paste keys in chat/UI/DB.")
+        note = ("No cloud AI key in env and no-key fallbacks disabled "
+                "(ALR_NOKEY_PROVIDERS=0) — Ollama/offline fallback applies.")
     shown = primary or next((p for p in provs if p["key_set"]), provs[-1])
-    return {"configured": any_key, "key_set": any_key,
+    return {"configured": any_key or usable, "key_set": any_key,
             "classification": "WORKING" if usable else "REQUIRES CREDENTIALS",
             "scope": "external", "last_checked": datetime.now(timezone.utc).isoformat(),
             "real_ai": usable, "provider": shown["id"], "base_url": shown["base_url"],
@@ -189,6 +217,22 @@ def _targets(model=None, now=None):
             for spec in CATALOG if _entry(spec, now)["usable_now"]]
 
 
+_LIMIT_MARKERS = ("free limit reached", "payment required",
+                  "get unlimited replies", "rate limit exceeded")
+
+def _check_limit_text(text, provider_id):
+    low = (text or "").lower()
+    if any(m in low for m in _LIMIT_MARKERS):
+        raise RuntimeError(f"provider_error: {provider_id} free limit reached")
+
+def _headers(e):
+    h = {"Content-Type": "application/json"}
+    if e["key"]:
+        h["Authorization"] = f"Bearer {e['key']}"
+    if e["id"] == "github":
+        h["X-GitHub-Api-Version"] = "2026-03-10"
+    return h
+
 def generate(prompt, timeout=None, now=None, model=None):
     """Reply text, or None if no provider usable. Tries providers in priority
     order (Groq first); raises the last error only if every provider fails."""
@@ -199,16 +243,13 @@ def generate(prompt, timeout=None, now=None, model=None):
     last_err = None
     for e, mname in targets:
         try:
-            headers = {"Authorization": f"Bearer {e['key']}",
-                       "Content-Type": "application/json"}
-            if e["id"] == "github":
-                headers["X-GitHub-Api-Version"] = "2026-03-10"
-            r = requests.post(f"{e['base_url']}/chat/completions",
-                headers=headers,
+            r = requests.post(f"{e['base_url']}{e['chat_path']}",
+                headers=_headers(e),
                 json={"model": mname, "messages": system_messages(prompt)},
                 timeout=(10, timeout))
             r.raise_for_status()
             text = (r.json()["choices"][0]["message"]["content"] or "").strip()
+            _check_limit_text(text, e["id"])
             if text:
                 return text
         except Exception as err:  # rate limit / outage -> next provider
@@ -225,12 +266,8 @@ def generate_stream(prompt, timeout=None, now=None, model=None):
     for e, mname in _targets(model, now):
         started = False
         try:
-            headers = {"Authorization": f"Bearer {e['key']}",
-                       "Content-Type": "application/json"}
-            if e["id"] == "github":
-                headers["X-GitHub-Api-Version"] = "2026-03-10"
-            with requests.post(f"{e['base_url']}/chat/completions",
-                    headers=headers,
+            with requests.post(f"{e['base_url']}{e['chat_path']}",
+                    headers=_headers(e),
                     json={"model": mname, "stream": True,
                           "messages": system_messages(prompt)},
                     stream=True, timeout=(10, timeout)) as r:
@@ -245,6 +282,8 @@ def generate_stream(prompt, timeout=None, now=None, model=None):
                         except Exception:
                             tok = ""  # malformed SSE line skipped
                         if tok:
+                            if not started:
+                                _check_limit_text(tok, e["id"])
                             started = True
                             yield tok
             if started:

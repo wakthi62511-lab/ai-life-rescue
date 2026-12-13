@@ -26,7 +26,7 @@ def test_mobile_nav_compact():
 
 def test_provider_status_screen_data():
     d=c.get("/api/models").json()
-    assert len(d["providers"])==6  # Ollama + Groq/Gemini/OpenRouter/GitHub(retired)/Ember
+    assert len(d["providers"])==8  # Ollama + 5 key/retired + Pollinations/OVH no-key
     for p in d["providers"]:
         assert p["classification"] in {"WORKING","PARTIALLY WORKING","REQUIRES CREDENTIALS","REQUIRES EXTERNAL SERVER","PLACEHOLDER","NOT IMPLEMENTED"}
         assert p["scope"] in {"local","external"} and p["last_checked"] and p["instructions"]

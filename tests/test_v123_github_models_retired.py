@@ -1,4 +1,4 @@
-"""v12.3 GitHub Models: RETIRED upstream (2026-07-30, GitHub Docs).
+"""v12.4 GitHub Models: RETIRED upstream (2026-07-30, GitHub Docs).
 
 Provider code exists for legacy/testing only, disabled by default even
 with a token, never shown available/free, token never leaked. Mocked HTTP.
@@ -53,7 +53,7 @@ def test_github_token_alias_and_explicit_enable_only(monkeypatch):
         assert post.call_args[1]["json"]["model"] == "openai/gpt-4o-mini"
 
 def test_badge_v123():
-    assert ">v12.3<" in open("frontend/index.html", encoding="utf-8").read()
-    assert client.get("/api/health").json()["version"] == "12.3.0"
+    assert ">v12.4<" in open("frontend/index.html", encoding="utf-8").read()
+    assert client.get("/api/health").json()["version"] == "12.4.0"
     html = open("frontend/app.js", encoding="utf-8").read()
     assert "(retired)" in html

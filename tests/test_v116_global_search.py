@@ -78,7 +78,7 @@ def test_search_box_wiring_and_shortcuts():
 
 
 def test_version_badge_v116():
-    assert ">v12.3<" in HTML
+    assert ">v12.4<" in HTML
     c = TestClient(app)
     d = c.get("/api/health").json()
-    assert d["version"] == "12.3.0"
+    assert d["version"] == "12.4.0"

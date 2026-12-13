@@ -45,4 +45,4 @@ def test_ui_open_registration_and_honest_fallback():
     assert "Invitation token (optional)" in js
     assert "invite-only" not in js
     assert "Fallback (not real AI)" in js  # honest label preserved
-    assert ">v12.3<" in open("frontend/index.html", encoding="utf-8").read()
+    assert ">v12.4<" in open("frontend/index.html", encoding="utf-8").read()

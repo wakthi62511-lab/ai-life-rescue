@@ -1,5 +1,14 @@
 # Changelog
 
+## v12.4.0 — 2026-12-13
+- No-key free AI fallbacks (after key providers, before Ollama/offline):
+  Pollinations Classic (text.pollinations.ai/openai, openai-fast; ~100
+  replies/day/IP, >=45s apart, legacy best-effort) and OVHcloud AI
+  Endpoints anonymous (gpt-oss-20b; 2 req/min/IP/model, best-effort).
+  No account/key/card. Limit messages are provider errors, never shown
+  as AI replies. Kill switch: ALR_NOKEY_PROVIDERS=0. Prompts are sent
+  to these third parties when used. See NOKEY_FREE_PROVIDERS.md.
+
 ## v12.3.0 — 2026-12-13
 - GitHub Models checked against official GitHub Docs: fully RETIRED
   2026-07-30 (playground, catalog, inference API, BYOK offline). Provider

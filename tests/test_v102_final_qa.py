@@ -6,4 +6,4 @@ def test_official_website_openai_page_relevant():
     ok,hits=_relevant("official OpenAI website","OpenAI","OpenAI research and deployment")
     assert ok is True and "openai" in hits
 def test_badge_v102():
-    assert ">v12.3<" in open("frontend/index.html",encoding="utf-8").read()
+    assert ">v12.4<" in open("frontend/index.html",encoding="utf-8").read()

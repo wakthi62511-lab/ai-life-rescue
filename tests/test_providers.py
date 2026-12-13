@@ -12,6 +12,7 @@ BEFORE = datetime(2026, 12, 14, tzinfo=timezone.utc)
 AFTER = datetime(2026, 12, 20, tzinfo=timezone.utc)
 
 def test_no_key_honest_status(monkeypatch):
+    monkeypatch.setenv("ALR_NOKEY_PROVIDERS","0")
     monkeypatch.delenv("MODEL_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     st = providers.provider_status(BEFORE)
@@ -22,6 +23,7 @@ def test_no_key_honest_status(monkeypatch):
     assert "$0.07" in d["provider"]["paid_after_warning"]
 
 def test_meta_defaults_and_mock_generate(monkeypatch):
+    [monkeypatch.delenv(k,raising=False) for k in ("GROQ_API_KEY","GEMINI_API_KEY","GOOGLE_API_KEY")]
     monkeypatch.setenv("MODEL_API_KEY", "test-key-not-real")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("MODEL_BASE_URL", raising=False)
@@ -47,6 +49,7 @@ def test_openrouter_defaults(monkeypatch):
     assert cfg["model"] == "meta/muse-ember-1.1:free"
 
 def test_paid_guard_after_free_window(monkeypatch):
+    monkeypatch.setenv("ALR_NOKEY_PROVIDERS","0")
     monkeypatch.setenv("MODEL_API_KEY", "test-key-not-real")
     monkeypatch.delenv("MODEL_ALLOW_PAID", raising=False)
     st = providers.provider_status(AFTER)
