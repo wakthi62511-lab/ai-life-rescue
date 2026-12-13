@@ -22,10 +22,10 @@ HTML = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
 
 def test_version_badge_v118():
     c = TestClient(app)
-    assert c.get("/api/health").json()["version"] == "12.2.0"
-    assert ">v12.2<" in HTML
+    assert c.get("/api/health").json()["version"] == "12.3.0"
+    assert ">v12.3<" in HTML
     d = c.get("/api/v118/tools").json()
-    assert d["badge"] == "v12.2" and len(d["tools"]) == 14
+    assert d["badge"] == "v12.3" and len(d["tools"]) == 14
     assert "verify with your local mosque" in d["note"]
 
 

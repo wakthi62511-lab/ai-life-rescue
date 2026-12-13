@@ -1,17 +1,23 @@
-"""Cloud AI providers (v12.2) — Groq primary, then Gemini, OpenRouter, Ember.
+"""Cloud AI providers (v12.3) — Groq primary, then Gemini, OpenRouter,
+GitHub Models (RETIRED, disabled by default), Ember.
 
 Keys ONLY from environment variables — never DB/UI/chat/code:
   GROQ_API_KEY        -> Groq (free tier, primary)
   GEMINI_API_KEY      -> Google Gemini (free tier; GOOGLE_API_KEY also accepted)
   OPENROUTER_API_KEY  -> OpenRouter (":free" models)
+  GITHUB_MODELS_TOKEN -> GitHub Models (GITHUB_TOKEN also accepted). RETIRED
+                         2026-07-30 per GitHub Docs; inference API offline.
+                         Never usable unless ALR_ENABLE_GITHUB_MODELS=1 is
+                         also set (legacy/testing only — calls will fail).
   MODEL_API_KEY       -> Meta Muse Ember (free window, then paid guard)
 Model overrides (env only): GROQ_MODEL, GEMINI_MODEL, OPENROUTER_MODEL,
+GITHUB_MODELS_MODEL,
 MODEL_NAME / MODEL_BASE_URL (Ember). All providers speak the OpenAI-compatible
 /chat/completions API. If no key is set, or every configured provider fails,
 callers fall through to local Ollama and then the honest labelled fallback —
 a reply is never fabricated and a key is never shown in any status payload.
 """
-import os
+import os, re
 from datetime import datetime, timezone
 
 import requests
@@ -41,6 +47,19 @@ CATALOG = [
                 "meta-llama/llama-3.3-70b-instruct:free",
                 "deepseek/deepseek-chat-v3-0324:free"],
      "note": "Only ':free' models are listed; rate-limited. Key: openrouter.ai/keys."},
+    {"id": "github", "name": "GitHub Models (RETIRED 2026-07-30)",
+     "key_env": ("GITHUB_MODELS_TOKEN", "GITHUB_TOKEN"),
+     "base_url": "https://models.github.ai/inference",
+     "model_env": "GITHUB_MODELS_MODEL",
+     "models": ["openai/gpt-4o-mini", "openai/gpt-4o",
+                "meta/llama-3.3-70b-instruct"],
+     "retired": True,
+     "note": ("RETIRED: GitHub Docs says GitHub Models, its catalog and "
+              "inference API were fully retired 2026-07-30. Disabled by "
+              "default even if a token is set; do not create a token or "
+              "enable paid usage for this. Historical free limits were "
+              "rate-limited (about 50-150 requests/day by model tier); "
+              "paid usage was opt-in only. See GITHUB_MODELS_RETIRED.md.")},
     {"id": "meta", "name": "Meta Muse Ember 1.1", "key_env": ("MODEL_API_KEY",),
      "base_url": "https://api.meta.ai/v1", "model_env": "MODEL_NAME",
      "models": ["muse-ember-1.1"],
@@ -52,24 +71,34 @@ def in_free_window(now=None):
     return (now or datetime.now(timezone.utc)) <= FREE_UNTIL_UTC
 
 
+def _clean_secret(value):
+    """Strip ALL whitespace (leading/trailing/internal, incl. newlines)
+    from an env key/token. Pasted keys often carry a leading space or
+    line break, which otherwise breaks the Authorization header
+    ('Invalid leading whitespace'). Real API keys contain no spaces."""
+    return re.sub(r"\s+", "", value or "")
+
 def _entry(spec, now=None):
     key = ""
     for env in spec["key_env"]:
-        if os.environ.get(env):
-            key = os.environ[env]
+        if _clean_secret(os.environ.get(env)):
+            key = _clean_secret(os.environ[env])
             break
-    override = os.environ.get(spec["model_env"], "")
+    override = os.environ.get(spec["model_env"], "").strip()
     models = ([override] + [m for m in spec["models"] if m != override]) if override else list(spec["models"])
     base = spec["base_url"]
     if spec["id"] == "meta" and os.environ.get("MODEL_BASE_URL"):
-        base = os.environ["MODEL_BASE_URL"]
+        base = os.environ["MODEL_BASE_URL"].strip()
     usable = bool(key)
+    if spec.get("retired"):
+        # Retired upstream: a token alone must never make this "available".
+        usable = bool(key) and os.environ.get("ALR_ENABLE_GITHUB_MODELS", "") == "1"
     if spec["id"] == "meta" and key:
         usable = in_free_window(now) or os.environ.get("MODEL_ALLOW_PAID", "") == "1"
     return {"id": spec["id"], "name": spec["name"], "key": key, "key_set": bool(key),
             "key_env": spec["key_env"][0], "base_url": base.rstrip("/"),
             "models": models, "model": models[0], "usable_now": usable,
-            "note": spec["note"]}
+            "retired": bool(spec.get("retired")), "note": spec["note"]}
 
 
 def cloud_providers(now=None):
@@ -91,7 +120,8 @@ def available_models(now=None):
                         "provider_name": spec["name"], "model": m,
                         "label": f"{spec['name'].split(' (')[0]} · {m}",
                         "available": e["usable_now"], "key_set": e["key_set"],
-                        "free": True})
+                        "free": not e["retired"], "retired": e["retired"],
+                        "note": e["note"] if e["retired"] else ""})
     return out
 
 
@@ -169,9 +199,12 @@ def generate(prompt, timeout=None, now=None, model=None):
     last_err = None
     for e, mname in targets:
         try:
+            headers = {"Authorization": f"Bearer {e['key']}",
+                       "Content-Type": "application/json"}
+            if e["id"] == "github":
+                headers["X-GitHub-Api-Version"] = "2026-03-10"
             r = requests.post(f"{e['base_url']}/chat/completions",
-                headers={"Authorization": f"Bearer {e['key']}",
-                         "Content-Type": "application/json"},
+                headers=headers,
                 json={"model": mname, "messages": system_messages(prompt)},
                 timeout=(10, timeout))
             r.raise_for_status()
@@ -192,9 +225,12 @@ def generate_stream(prompt, timeout=None, now=None, model=None):
     for e, mname in _targets(model, now):
         started = False
         try:
+            headers = {"Authorization": f"Bearer {e['key']}",
+                       "Content-Type": "application/json"}
+            if e["id"] == "github":
+                headers["X-GitHub-Api-Version"] = "2026-03-10"
             with requests.post(f"{e['base_url']}/chat/completions",
-                    headers={"Authorization": f"Bearer {e['key']}",
-                             "Content-Type": "application/json"},
+                    headers=headers,
                     json={"model": mname, "stream": True,
                           "messages": system_messages(prompt)},
                     stream=True, timeout=(10, timeout)) as r:

@@ -1,4 +1,4 @@
-"""v12.2 cloud AI: Groq primary, Gemini, OpenRouter — env keys only,
+"""v12.3 cloud AI: Groq primary, Gemini, OpenRouter — env keys only,
 honest status, selector list, fallback preserved. Mocked HTTP, no real keys."""
 import os, tempfile
 os.environ.setdefault("ALR_DB", tempfile.mktemp(suffix=".db"))
@@ -80,5 +80,5 @@ def test_model_override_and_v11_models(monkeypatch):
     assert "groq-test-not-real" not in str(d)
 
 def test_badge_v122():
-    assert ">v12.2<" in open("frontend/index.html", encoding="utf-8").read()
-    assert client.get("/api/health").json()["version"] == "12.2.0"
+    assert ">v12.3<" in open("frontend/index.html", encoding="utf-8").read()
+    assert client.get("/api/health").json()["version"] == "12.3.0"

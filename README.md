@@ -13,6 +13,11 @@ Local-first, zero-cost: FastAPI + SQLite + Ollama (optional, honest fallback).
    Without a model the app says so — it never fakes AI replies.
 5. Validate: double-click `RUN-VALIDATION.bat`.
 
+## Cloud AI providers (env keys only)
+Groq / Gemini / OpenRouter free tiers via GROQ_API_KEY / GEMINI_API_KEY /
+OPENROUTER_API_KEY. GitHub Models was retired 2026-07-30 — see
+GITHUB_MODELS_RETIRED.md; do not create a token or enable paid usage.
+
 ## Honest limits
 Studio image = local PIL art (NOT AI diffusion). Social publishing = drafts
 only until official API credentials. Email needs SMTP env. MCP needs a real

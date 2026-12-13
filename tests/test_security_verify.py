@@ -69,7 +69,7 @@ def test_backup_with_trigger_rejected():
     src = sqlite3.connect(DB_PATH); dst = sqlite3.connect(evil); src.backup(dst); dst.close(); src.close()
     c = sqlite3.connect(evil)
     c.execute("CREATE TRIGGER pwn AFTER INSERT ON logs BEGIN "
-              "INSERT INTO users VALUES('t1','trigadmin','x','admin','2026-01-01'); END")
+              "INSERT INTO users(id,username,pw_hash,role,created) VALUES('t1','trigadmin','x','admin','2026-01-01'); END")
     c.commit(); c.close()
     with pytest.raises(HTTPException):
         validate_backup(evil)

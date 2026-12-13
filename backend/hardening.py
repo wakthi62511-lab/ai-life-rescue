@@ -8,7 +8,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -339,11 +339,39 @@ def revoke_invite(iid: str, confirm: bool = False):
     if not confirm: raise HTTPException(400, "confirm=true required")
     c = db(); c.execute("DELETE FROM invitations WHERE id=? AND used_by IS NULL", (iid,))
     c.commit(); c.close(); audit("invite_revoked", iid); return {"ok": True}
+def _admin_user_rows():
+    """Admin-only: username/email/signup date/plan. Emails live in the
+    app DB (users.email) — not in any Gmail inbox unless SMTP is set up
+    separately for sending. Never includes password hashes."""
+    c = db()
+    cols = [r[1] for r in c.execute("PRAGMA table_info(users)")]
+    email_expr = "u.email" if "email" in cols else "NULL"
+    has_sub = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='v120_subscriptions'").fetchone()
+    plan_join = ("LEFT JOIN v120_subscriptions s ON s.user_id=u.id" if has_sub else "")
+    plan_expr = "s.plan" if has_sub else "NULL"
+    rows = [dict(r) for r in c.execute(
+        f"SELECT u.id,u.username,{email_expr} AS email,u.role,"
+        f"u.created AS signup_date,{plan_expr} AS plan "
+        f"FROM users u {plan_join} ORDER BY u.created")]
+    c.close(); return rows
 @router.get("/api/admin/users")
 def list_users():
-    require_admin(); c = db()
-    rows = [dict(r) for r in c.execute("SELECT id,username,role,created FROM users ORDER BY created")]
-    c.close(); return {"users": rows}
+    require_admin()
+    return {"users": _admin_user_rows(),
+            "note": "Emails are stored in the app database; only admins see this list."}
+@router.get("/api/admin/users.csv")
+def export_users_csv():
+    require_admin()
+    import csv, io
+    buf = io.StringIO(); w = csv.writer(buf)
+    w.writerow(["username", "email", "role", "signup_date", "plan"])
+    for r in _admin_user_rows():
+        w.writerow([r["username"], r["email"] or "", r["role"],
+                    r["signup_date"], r["plan"] or ""])
+    audit("admin_users_csv_export", "")
+    return Response(buf.getvalue(), media_type="text/csv", headers={
+        "Content-Disposition": "attachment; filename=ai-life-rescue-users.csv"})
 class ResetReqIn(BaseModel): username: str
 @router.post("/api/admin/password-reset-token")
 def reset_token(b: ResetReqIn):

@@ -1,5 +1,22 @@
 # Changelog
 
+## v12.3.0 — 2026-12-13
+- GitHub Models checked against official GitHub Docs: fully RETIRED
+  2026-07-30 (playground, catalog, inference API, BYOK offline). Provider
+  code added (GITHUB_MODELS_TOKEN / GITHUB_TOKEN alias, OpenAI-compatible
+  models.github.ai/inference, selector entries) but disabled by default,
+  shown "(retired)", never available/free even with a token; explicit
+  ALR_ENABLE_GITHUB_MODELS=1 legacy flag only. No token/card/paid usage
+  recommended. See GITHUB_MODELS_RETIRED.md. All v12.2 features preserved.
+- Env API keys/tokens: all whitespace/newlines stripped when reading, so a
+  pasted Railway key with a leading space/line break works without re-paste.
+- Email signup: validated, unique (case-insensitive), stored in app DB
+  (users.email, migration-safe; existing users without email keep working
+  and can add one in Settings → My email). Admin-only Settings → Users
+  table (username/email/signup date/plan) + Export users CSV
+  (/api/admin/users.csv). Emails are in the app DB admin page, not a Gmail
+  inbox (no SMTP sending configured by this). Privacy/terms drafts updated.
+
 ## v12.2.0 — 2026-12-13
 - Cloud AI providers: Groq (primary free), Google Gemini, OpenRouter free models via env keys only (GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY); model selector lists available free models; honest status; Ollama + labelled fallback preserved. No keys in code/DB/UI.
 

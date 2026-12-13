@@ -63,7 +63,7 @@ def test_failed_login_audited_without_password():
 
 def test_acceptance_subset():
     c = TestClient(app)
-    # v12.2 open registration: second account registers as plain user
+    # v12.3 open registration: second account registers as plain user
     reset_rate_limits()  # gate probes must not eat the suite register budget
     c2 = TestClient(app); c2.cookies.clear()
     r = c2.post("/api/auth/register", json={"username": "gate-newuser",

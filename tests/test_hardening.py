@@ -20,7 +20,7 @@ def make_user(name):
     return c
 
 def test_registration_open_public():
-    # v12.2: anyone can register; bogus invite + reserved names rejected.
+    # v12.3: anyone can register; bogus invite + reserved names rejected.
     a = TestClient(app); a.cookies.clear(); a.headers.pop("X-CSRF-Token", None)
     r = a.post("/api/auth/register",
                json={"username": "open_user1", "password": "password-12345"})
@@ -128,7 +128,7 @@ def test_backup_validation_and_escalation_guard(tmp_path=None):
     src = sqlite3.connect(DB_PATH); dst = sqlite3.connect(evil)
     src.backup(dst); dst.close(); src.close()
     c = sqlite3.connect(evil)
-    c.execute("INSERT INTO users VALUES('evil1','eviladmin','x','admin','2026-01-01')")
+    c.execute("INSERT INTO users(id,username,pw_hash,role,created) VALUES('evil1','eviladmin','x','admin','2026-01-01')")
     c.commit(); c.close()
     r = client.post("/api/admin/backup/restore", json={"file": "evil.db", "confirm": True})
     assert r.status_code == 403

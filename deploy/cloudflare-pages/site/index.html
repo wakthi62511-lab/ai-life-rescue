@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI LIFE RESCUE — Your Personal AI Operating System</title>
+<meta name="description" content="Chat, research with real sources, hacked-account recovery guidance, scam checks, CV/invoice/study tools and everyday productivity — one app, every device. 2 months early access free, no card.">
+<meta property="og:title" content="AI LIFE RESCUE — Your Personal AI Operating System">
+<meta property="og:description" content="One AI app for work and life. 2 months early access free, no card, no auto-charge.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#070b1a">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AI Rescue">
+<style>
+:root{color-scheme:dark;--bg:#070b1a;--card:rgba(255,255,255,.045);--line:rgba(255,255,255,.11);--txt:#f2f4ff;--mut:#a7b0d8;--vio:#7c5cff;--cyan:#22d3ee;--grn:#2ee6a8}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);line-height:1.6;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;z-index:-2;background:radial-gradient(900px 520px at 15% -5%,rgba(124,92,255,.42),transparent 60%),radial-gradient(800px 500px at 90% 0%,rgba(34,211,238,.28),transparent 60%),radial-gradient(700px 600px at 50% 110%,rgba(46,230,168,.16),transparent 60%),linear-gradient(180deg,#070b1a,#0a0f24 55%,#070b1a)}
+body:after{content:"";position:fixed;inset:0;z-index:-1;opacity:.35;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:56px 56px;mask-image:linear-gradient(180deg,#000,transparent 70%)}
+a{color:#a9c2ff}
+.wrap{max-width:1120px;margin:auto;padding:0 20px}
+nav{position:sticky;top:0;z-index:40;backdrop-filter:blur(16px);background:rgba(7,11,26,.72);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:14px;padding-top:12px;padding-bottom:12px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.04em;color:var(--txt);text-decoration:none}
+.logo img{width:36px;height:36px;border-radius:10px}
+.navlinks{margin-left:auto;display:flex;gap:22px;align-items:center}
+.navlinks a{color:var(--mut);text-decoration:none;font-weight:600;font-size:15px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;cursor:pointer;text-decoration:none;font:inherit;font-weight:700;border-radius:14px;padding:15px 26px;font-size:17px;transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn.primary{background:linear-gradient(135deg,#00c389,#2ee6a8);color:#04150e;box-shadow:0 12px 34px rgba(46,230,168,.35)}
+.btn.violet{background:linear-gradient(135deg,var(--vio),#4f7cff);color:#fff;box-shadow:0 12px 34px rgba(124,92,255,.4)}
+.btn.ghost{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--txt)}
+.btn:disabled{opacity:.8;cursor:default;transform:none}
+.hero{text-align:center;padding:72px 0 40px}
+.pill{display:inline-block;padding:7px 16px;border:1px solid rgba(46,230,168,.45);background:rgba(46,230,168,.1);color:#8ff5cf;border-radius:999px;font-weight:700;font-size:14px}
+h1{font-size:clamp(40px,7.5vw,76px);line-height:1.04;margin:22px auto 16px;max-width:900px;letter-spacing:-.02em}
+.grad{background:linear-gradient(90deg,#a78bfa,var(--cyan),var(--grn));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:clamp(17px,2.4vw,21px);color:var(--mut);max-width:760px;margin:0 auto 30px}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.cta .btn{min-width:250px;padding:17px 28px;font-size:18px}
+.micro{color:var(--mut);font-size:14px;margin-top:16px}
+.devices{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:26px}
+.devices span{border:1px solid var(--line);background:var(--card);padding:7px 15px;border-radius:999px;color:var(--mut);font-size:14px;font-weight:600}
+.mock{max-width:920px;margin:52px auto 10px;background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.03));border:1px solid var(--line);border-radius:22px;padding:14px;box-shadow:0 40px 100px rgba(0,0,0,.55);text-align:left}
+.mockbar{display:flex;gap:7px;padding:4px 6px 12px}.mockbar i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.mockbar i:nth-child(2){background:#febc2e}.mockbar i:nth-child(3){background:#28c840}
+.mockgrid{display:grid;grid-template-columns:210px 1fr;gap:14px}
+.side,.panel{background:rgba(7,11,26,.65);border:1px solid var(--line);border-radius:16px;padding:16px}
+.side div{padding:9px 11px;border-radius:10px;color:var(--mut);font-weight:600;font-size:14px}
+.side div.on{background:linear-gradient(135deg,rgba(124,92,255,.35),rgba(34,211,238,.2));color:#fff}
+.bubble{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin-bottom:11px;font-size:15px}
+.bubble.me{background:linear-gradient(135deg,rgba(0,195,137,.28),rgba(46,230,168,.14));margin-left:18%}
+.tag{display:inline-block;font-size:12px;font-weight:800;color:#8ff5cf;border:1px solid rgba(46,230,168,.4);padding:2px 9px;border-radius:999px;margin-right:6px}
+section{padding:64px 0 8px}
+.eyebrow{text-align:center;color:var(--cyan);font-weight:800;letter-spacing:.16em;text-transform:uppercase;font-size:13px}
+h2{font-size:clamp(30px,4.5vw,44px);text-align:center;margin:10px auto 12px;letter-spacing:-.01em}
+.sub{text-align:center;color:var(--mut);max-width:680px;margin:0 auto 36px;font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px;backdrop-filter:blur(8px)}
+.card:hover{border-color:rgba(124,92,255,.55)}
+.icon{font-size:30px;width:58px;height:58px;display:grid;place-items:center;border-radius:16px;background:linear-gradient(135deg,rgba(124,92,255,.35),rgba(34,211,238,.22));margin-bottom:14px}
+.card h3{margin:0 0 8px;font-size:20px}.card p{margin:0;color:var(--mut)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+.num{font-size:15px;font-weight:800;color:#04150e;background:linear-gradient(135deg,#00c389,var(--grn));width:36px;height:36px;border-radius:50%;display:grid;place-items:center;margin-bottom:14px}
+.price-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px;align-items:stretch}
+.plan{position:relative}
+.plan.hot{border:2px solid var(--grn);background:linear-gradient(180deg,rgba(46,230,168,.12),rgba(255,255,255,.04))}
+.badge{position:absolute;top:-14px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,#00c389,var(--grn));color:#04150e;font-weight:800;font-size:13px;padding:5px 16px;border-radius:999px;white-space:nowrap}
+.price{font-size:42px;font-weight:800;margin:8px 0}.price small{font-size:16px;color:var(--mut);font-weight:600}
+.plan ul{padding-left:20px;color:var(--mut)}.plan li{margin:7px 0}
+.plan .btn{width:100%;margin-top:14px}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 22px;margin-bottom:12px}
+summary{cursor:pointer;font-weight:700;font-size:17px}
+details p{color:var(--mut);margin:10px 0 2px}
+.install{margin:64px 0 10px;text-align:center;background:linear-gradient(135deg,rgba(124,92,255,.28),rgba(34,211,238,.16));border:1px solid rgba(124,92,255,.55);border-radius:26px;padding:44px 24px}
+.install h2{margin-top:0}
+#installHelp{text-align:left;max-width:560px;margin:22px auto 0;background:rgba(7,11,26,.7);border:1px solid var(--line);border-radius:16px;padding:18px 22px}
+#installHelp ol{margin:8px 0;padding-left:22px;color:var(--mut)}
+.honest{border-left:4px solid #febc2e}
+footer{border-top:1px solid var(--line);margin-top:70px;padding:34px 0 110px;text-align:center;color:var(--mut)}
+footer a{color:var(--mut);margin:0 8px}
+.sticky{display:none}
+@media(max-width:760px){
+ .navlinks a:not(.btn){display:none}
+ .navlinks .btn{padding:10px 16px;font-size:15px}
+ .hero{padding-top:44px}
+ .cta .btn{width:100%}
+ .mockgrid{grid-template-columns:1fr}.side{display:none}
+ .bubble.me{margin-left:8%}
+ body{padding-bottom:86px}
+ .sticky{display:flex;gap:10px;align-items:center;position:fixed;left:12px;right:12px;bottom:12px;z-index:60;background:rgba(16,22,48,.94);backdrop-filter:blur(14px);border:1px solid rgba(124,92,255,.6);border-radius:18px;padding:10px;box-shadow:0 16px 44px rgba(0,0,0,.6)}
+ .sticky .btn{flex:1;padding:14px 8px;font-size:15px;border-radius:12px}
+ .sticky .dismiss{background:transparent;border:0;color:var(--mut);font-size:19px;cursor:pointer;padding:4px}
+ footer{padding-bottom:40px}
+}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+<a class="logo" href="/"><img src="/icons/icon-192.png" alt="">AI LIFE RESCUE</a>
+<div class="navlinks">
+<a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
+<a href="https://ai-life-rescue-production.up.railway.app/">Login</a>
+<a class="btn primary" href="https://ai-life-rescue-production.up.railway.app/">Create free account</a>
+</div></div></nav>
+
+<main class="wrap">
+<header class="hero">
+<span class="pill">🎁 2 months early access FREE · No card · No auto-charge</span>
+<h1>Your Personal<br><span class="grad">AI Operating System</span></h1>
+<p class="lede">Chat, research with real sources, hacked-account recovery guidance, scam checks, CV / invoice / study tools and everyday productivity — one app on your phone, tablet and computer.</p>
+<div class="cta">
+<a class="btn primary" href="https://ai-life-rescue-production.up.railway.app/">▶ Open app / Create free account</a>
+<a class="btn violet" href="https://ai-life-rescue-production.up.railway.app/">🔐 Login</a>
+<button class="btn ghost install-trigger" type="button">📱 Install app — free</button>
+</div>
+<p class="micro">Free to start · Works in your browser · Nothing to download to begin</p>
+<div class="devices"><span>📱 Android</span><span>🍎 iPhone / iPad</span><span>💻 Windows</span><span>🖥 Mac</span><span>🌐 Any browser</span></div>
+
+<div class="mock" aria-hidden="true">
+<div class="mockbar"><i></i><i></i><i></i></div>
+<div class="mockgrid">
+<div class="side"><div class="on">🤖 AI Assistant</div><div>🔎 Research</div><div>🛟 Account Recovery</div><div>🛡 Safety</div><div>🧰 Everyday Tools</div><div>🎬 Media Studio</div></div>
+<div class="panel">
+<div class="bubble me">My Facebook account was hacked. Help me get it back.</div>
+<div class="bubble"><span class="tag">OFFICIAL STEPS ONLY</span><br>Let's recover it safely: 1) Open Facebook's official hacked-account page. 2) Verify your identity with Facebook. 3) Change password + turn on 2FA. I guide you — only Facebook can restore access.</div>
+<div class="bubble me">Also make my CV and check this suspicious link.</div>
+<div class="bubble">Done — CV builder and scam-link checker are ready in your tools. ✅</div>
+</div></div></div>
+</header>
+
+<section id="features">
+<p class="eyebrow">Everything in one place</p>
+<h2>Not just a chatbot.<br>A life assistant.</h2>
+<p class="sub">Built for freelancers, solo founders, creators, students and small-business owners who are tired of paying for ten separate tools.</p>
+<div class="grid">
+<div class="card"><div class="icon">🤖</div><h3>AI assistant &amp; research</h3><p>Ask, plan, write and research with fetched sources and citations — facts separated from analysis, never invented citations.</p></div>
+<div class="card"><div class="icon">🛟</div><h3>Account recovery help</h3><p>Step-by-step guidance for hacked Gmail, Facebook, WhatsApp, Instagram and YouTube — official platform recovery only, never hacking.</p></div>
+<div class="card"><div class="icon">🛡️</div><h3>Safety tools</h3><p>Scam / phishing link checks, password-strength checks, digital-safety checklist, emergency contacts and document-expiry reminders.</p></div>
+<div class="card"><div class="icon">🧰</div><h3>Everyday tools</h3><p>CV builder, invoice maker, study planner + quiz, expense tracker, medicine reminders, meeting summaries, notes and habits.</p></div>
+<div class="card"><div class="icon">🎬</div><h3>Media tools</h3><p>Video maker from a prompt + picture, image editing, and video trim / merge / subtitles / resize for Shorts and Reels.</p></div>
+<div class="card"><div class="icon">🌍</div><h3>English + Bangla</h3><p>Built for international users with Bangla support and global search (Ctrl+K) so every feature is easy to find.</p></div>
+</div>
+</section>
+
+<section>
+<p class="eyebrow">Start in one minute</p>
+<h2>How it works</h2>
+<p class="sub">No app store. No card. No painful setup.</p>
+<div class="steps">
+<div class="card"><div class="num">1</div><h3>Open the app</h3><p>Tap “Open app” above — it runs in your browser on phone, tablet, iPad, laptop or PC.</p></div>
+<div class="card"><div class="num">2</div><h3>Create free account</h3><p>Username + password, that's it. Your 2 months of early access start automatically — no card asked.</p></div>
+<div class="card"><div class="num">3</div><h3>Install &amp; use daily</h3><p>Add it to your home screen like a real app, then chat, research, recover accounts and get things done.</p></div>
+</div>
+<p style="text-align:center;margin-top:22px"><a href="https://github.com/wakthi62511-lab/ai-life-rescue/releases/latest">Prefer Windows offline? Download the free Windows beta →</a></p>
+</section>
+
+<section id="pricing">
+<p class="eyebrow">Simple, honest pricing</p>
+<h2>Free first. Pay only if it earns it.</h2>
+<p class="sub">Payments are not switched on yet — nothing is for sale today, and early access never auto-charges you.</p>
+<div class="price-grid">
+<div class="card plan"><h3>Free</h3><p class="price">$0</p>
+<ul><li>AI assistant + research basics</li><li>Safety &amp; recovery tools</li><li>Everyday productivity tools</li><li>Fair-use limits</li></ul>
+<a class="btn ghost" href="https://ai-life-rescue-production.up.railway.app/">Start free</a></div>
+<div class="card plan hot"><span class="badge">🎁 EARLY ACCESS</span><h3>Premium features</h3><p class="price">2 months free</p>
+<ul><li>Everything in Free, higher limits</li><li>Advanced research &amp; tools</li><li>No card, no auto-charge</li><li>After 60 days: simply downgrades to Free</li></ul>
+<a class="btn primary" href="https://ai-life-rescue-production.up.railway.app/">Claim 2 months free</a></div>
+<div class="card plan"><h3>Premium (planned)</h3><p class="price">$9.99<small>/month</small></p>
+<ul><li>Planned price — a hypothesis we validate with users first</li><li>Higher AI limits</li><li>Priority features</li><li>Cancel anytime, when it launches</li></ul>
+<a class="btn ghost" href="https://github.com/wakthi62511-lab/ai-life-rescue/issues">Tell us what you'd pay</a></div>
+</div>
+</section>
+
+<div class="install" id="install">
+<h2>📱 Install AI LIFE RESCUE</h2>
+<p class="sub" style="margin-bottom:24px">Free, no app store, no card. Opens full-screen from your home screen; this page works offline after the first visit.</p>
+<div class="cta">
+<button class="btn violet install-trigger" type="button">📱 Install app — free</button>
+<a class="btn primary" href="https://ai-life-rescue-production.up.railway.app/">▶ Open app / Login</a>
+</div>
+<div id="installHelp" hidden>
+<p><strong id="installHelpTitle">How to install</strong></p>
+<ol id="installHelpSteps"></ol>
+<p style="color:var(--mut)"><small>After installing, tap “Open app” to log in or create your free account. Honest note: the install is a home-screen shortcut to this page; your account and the app run at the live app link and need internet.</small></p>
+</div>
+</div>
+
+<section id="faq">
+<p class="eyebrow">Questions</p>
+<h2>FAQ</h2>
+<p class="sub">Straight answers, no hype.</p>
+<details><summary>Is it really free for 2 months?</summary><p>Yes. Create a free account and early access is granted automatically for 60 days while seats remain. No card is asked, and when it ends your account simply downgrades to the Free plan — never a surprise charge.</p></details>
+<details><summary>Do I need to download anything?</summary><p>No. The app runs in your browser on any phone, tablet or computer. Installing to your home screen is optional and free. A Windows beta download is also available for offline/local use.</p></details>
+<details><summary>Can it recover my hacked account?</summary><p>It guides you step by step through the platform's official recovery process and helps you secure the account afterwards. Only the platform (Google, Facebook, etc.) can restore access — we never hack accounts back, and anyone promising that is likely a scam.</p></details>
+<details><summary>Is the AI real?</summary><p>The app is honest about its status: with a local model (Ollama on Windows) or a configured AI provider it uses real AI; otherwise it clearly labels fallback mode instead of faking replies. Quality and speed vary on free models — we never promise unlimited free AI.</p></details>
+<details><summary>What happens to my data?</summary><p>Your account data stays in the app database, isolated per user, and you can export your data. We don't sell personal data. See the <a href="/privacy.html">privacy page</a> for the current beta policy.</p></details>
+<details><summary>How do I give feedback or report a problem?</summary><p>Open an issue on <a href="https://github.com/wakthi62511-lab/ai-life-rescue/issues">GitHub</a> and tell us what happened or what to improve — every report is read.</p></details>
+</section>
+
+<section>
+<div class="card honest"><h3>Honest limits</h3>
+<ul style="color:var(--mut);padding-left:20px;margin:8px 0 0">
+<li>AI runs on local / free models; quality and speed vary. We never promise unlimited free AI.</li>
+<li>Account recovery guides you through official platform steps — only the platform can restore access.</li>
+<li>Video tools are slideshow / editing, not AI video generation.</li>
+<li>No fake users, reviews or testimonials. This is a real beta, built in public.</li>
+</ul></div>
+</section>
+</main>
+
+<footer><div class="wrap">
+<p><strong style="color:var(--txt)">AI LIFE RESCUE</strong> — Your Personal AI Operating System</p>
+<p><a href="/privacy.html">Privacy</a>·<a href="/terms.html">Terms</a>·<a href="https://github.com/wakthi62511-lab/ai-life-rescue">GitHub</a>·<a href="https://github.com/wakthi62511-lab/ai-life-rescue/issues">Feedback</a></p>
+<p><small>Beta product. Early access expires after 60 days and downgrades to Free — never a surprise charge.</small></p>
+</div></footer>
+
+<div class="sticky" id="installSticky">
+<a class="btn primary" href="https://ai-life-rescue-production.up.railway.app/">▶ Open app / Login</a>
+<button class="btn violet install-trigger" type="button">📱 Install — free</button>
+<button class="dismiss" id="installDismiss" type="button" aria-label="Dismiss install bar">✕</button>
+</div>
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+}
+let deferredPrompt = null;
+const triggers = Array.from(document.querySelectorAll(".install-trigger"));
+const help = document.getElementById("installHelp");
+const helpTitle = document.getElementById("installHelpTitle");
+const helpSteps = document.getElementById("installHelpSteps");
+const sticky = document.getElementById("installSticky");
+const ua = navigator.userAgent || "";
+const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(ua);
+const inApp = /FBAN|FBAV|Instagram|TikTok|musical_ly|Line\//i.test(ua);
+const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+function markInstalled() {
+  triggers.forEach((b) => { b.textContent = "✓ App installed"; b.disabled = true; });
+  if (sticky) sticky.style.display = "none";
+  if (help) help.hidden = true;
+}
+function showHelp() {
+  let title, steps;
+  if (inApp) {
+    title = "Open this page in your browser first";
+    steps = ["Tap the ⋮ or share menu in this app and choose “Open in Chrome” (Android) or “Open in Safari” (iPhone).",
+             "In Chrome: menu ⋮ → “Install app” or “Add to Home screen”. In Safari: Share → “Add to Home Screen”.",
+             "Tap “Install” / “Add” — AI Rescue appears on your home screen."];
+  } else if (isIOS) {
+    title = "Install on iPhone / iPad (Safari)";
+    steps = ["Tap the Share button ⬆ at the bottom of Safari.",
+             "Scroll down and tap “Add to Home Screen”.",
+             "Tap “Add” — AI Rescue appears on your home screen like an app."];
+  } else if (isAndroid) {
+    title = "Install on Android (Chrome)";
+    steps = ["Tap the ⋮ menu at the top-right of Chrome.",
+             "Tap “Install app” (or “Add to Home screen” if that is what you see).",
+             "Tap “Install” — AI Rescue appears on your home screen like an app."];
+  } else {
+    title = "Install on this device";
+    steps = ["In Chrome/Edge, click the install icon in the address bar, or menu ⋮ → “Install app”.",
+             "On a phone: Android Chrome menu ⋮ → “Install app”; iPhone Safari Share → “Add to Home Screen”.",
+             "Confirm “Install” / “Add”."];
+  }
+  if (helpTitle) helpTitle.textContent = title;
+  if (helpSteps) helpSteps.innerHTML = steps.map((s) => "<li>" + s + "</li>").join("");
+  if (help) { help.hidden = false; help.scrollIntoView({behavior: "smooth", block: "center"}); }
+}
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; });
+triggers.forEach((b) => b.addEventListener("click", async () => {
+  if (standalone) return;
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice.catch(() => null);
+    deferredPrompt = null;
+    if (choice && choice.outcome === "accepted") markInstalled(); else showHelp();
+  } else {
+    showHelp();
+  }
+}));
+window.addEventListener("appinstalled", markInstalled);
+const dismiss = document.getElementById("installDismiss");
+if (dismiss && sticky) dismiss.addEventListener("click", () => { sticky.style.display = "none"; });
+if (standalone) markInstalled();
+</script>
+</body>
+</html>

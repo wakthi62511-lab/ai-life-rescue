@@ -41,13 +41,30 @@ def init_p0():
     c = db()
     c.executescript("""
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE,
-      pw_hash TEXT, role TEXT, created TEXT);
+      pw_hash TEXT, role TEXT, created TEXT, email TEXT);
     CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id TEXT,
       csrf TEXT, expires TEXT, created TEXT);
     CREATE TABLE IF NOT EXISTS emergency_contacts(id TEXT PRIMARY KEY, name TEXT,
       phone TEXT, relation TEXT, notes TEXT, created TEXT);
     """)
+    # v12.3 migration: email column on pre-existing DBs (existing users
+    # keep working with email NULL; they can add one in Settings).
+    cols = [r[1] for r in c.execute("PRAGMA table_info(users)")]
+    if "email" not in cols:
+        c.execute("ALTER TABLE users ADD COLUMN email TEXT")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email "
+              "ON users(email COLLATE NOCASE) WHERE email IS NOT NULL AND email<>''")
     c.commit(); c.close()
+
+def normalize_email(raw):
+    """Validated lower-case email, '' if blank; raises ValueError if bad."""
+    email = (raw or "").strip().lower()
+    if not email:
+        return ""
+    if len(email) > 254 or not re.fullmatch(
+            r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+", email):
+        raise ValueError("Enter a valid email address")
+    return email
 
 # ---------- passwords / sessions ----------
 def hash_password(password: str) -> str:
@@ -86,7 +103,7 @@ def session_user(request: Request):
         return None
     c = db()
     row = c.execute(
-        "SELECT u.id,u.username,u.role,s.csrf,s.expires FROM sessions s JOIN users u ON u.id=s.user_id "
+        "SELECT u.id,u.username,u.role,u.email,s.csrf,s.expires FROM sessions s JOIN users u ON u.id=s.user_id "
         "WHERE s.token_hash=?", (_token_hash(token),)).fetchone()
     c.close()
     if not row or row["expires"] <= now():
@@ -142,12 +159,15 @@ class AuthIn(BaseModel):
     username: str
     password: str
     invite_token: str = ""
+    email: str = ""
 
 @router.get("/api/auth/status")
 def auth_status(request: Request):
     u = session_user(request)
     return {"authenticated": bool(u),
-            "user": {"username": u["username"], "role": u["role"]} if u else None,
+            "user": {"username": u["username"], "role": u["role"],
+                     "email": u.get("email") or "",
+                     "email_missing": not (u.get("email") or "")} if u else None,
             "setup_required": user_count() == 0,
             "public_registration": public_registration_enabled(),
             "csrf_token": u["csrf"] if u else None}
@@ -166,6 +186,10 @@ def register(body: AuthIn, request: Request):
     if rate_limited(f"register:{ip}", LOGIN_LIMIT, LOGIN_WINDOW):
         raise HTTPException(429, "Too many attempts. Wait a few minutes and retry.")
     username = body.username.strip()
+    try:
+        email = normalize_email(body.email)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     if not re.fullmatch(r"[A-Za-z0-9_.\-]{3,32}", username):
         raise HTTPException(400, "Username: 3-32 letters/numbers/._- only")
     if len(body.password) < 8:
@@ -175,6 +199,8 @@ def register(body: AuthIn, request: Request):
     c = db(); c.execute("BEGIN IMMEDIATE")  # serialize first-admin + invite use
     if c.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
         c.close(); raise HTTPException(409, "Username already exists. Log in instead.")
+    if email and c.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone():
+        c.close(); raise HTTPException(409, "That email is already registered. Log in instead.")
     invite = None
     n_users = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     if n_users > 0 and username.lower() in RESERVED_USERNAMES:
@@ -191,7 +217,7 @@ def register(body: AuthIn, request: Request):
         c.close(); raise HTTPException(403, "Registration is invite-only. Ask the admin for an invitation token.")
     role = "admin" if n_users == 0 else (invite["role"] if invite else "user")
     uid = uuid.uuid4().hex[:12]
-    c.execute("INSERT INTO users VALUES(?,?,?,?,?)", (uid, username, hash_password(body.password), role, now()))
+    c.execute("INSERT INTO users(id,username,pw_hash,role,created,email) VALUES(?,?,?,?,?,?)", (uid, username, hash_password(body.password), role, now(), email or None))
     if invite:
         c.execute("UPDATE invitations SET used_by=? WHERE id=?", (uid, invite["id"]))
     c.commit(); c.close()
@@ -204,7 +230,31 @@ def register(body: AuthIn, request: Request):
         plan = None  # registration must not fail on plan bookkeeping
     token, csrf = create_session(uid)
     return _set_auth_cookies(JSONResponse({"ok": True, "username": username, "role": role,
-                                           "plan": plan, "csrf_token": csrf}), token, csrf, request)
+                                           "email": email, "plan": plan, "csrf_token": csrf}), token, csrf, request)
+
+class EmailIn(BaseModel):
+    email: str
+
+@router.post("/api/auth/email")
+def set_own_email(body: EmailIn, request: Request):
+    """Add/update own email (existing users without one; Settings prompt).
+    Stored in the app DB; only the admin Users list can see all emails."""
+    u = session_user(request)
+    if not u:
+        raise HTTPException(401, "Login required")
+    try:
+        email = normalize_email(body.email)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not email:
+        raise HTTPException(400, "Enter a valid email address")
+    c = db(); c.execute("BEGIN IMMEDIATE")
+    if c.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE AND id<>?",
+                 (email, u["id"])).fetchone():
+        c.close(); raise HTTPException(409, "That email is already registered to another account.")
+    c.execute("UPDATE users SET email=? WHERE id=?", (email, u["id"]))
+    c.commit(); c.close()
+    return {"ok": True, "email": email}
 
 @router.post("/api/auth/login")
 def login(body: AuthIn, request: Request):

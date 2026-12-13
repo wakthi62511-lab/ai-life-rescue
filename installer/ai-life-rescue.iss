@@ -1,4 +1,4 @@
-; AI LIFE RESCUE — Inno Setup script (v12.2 installer prep)
+; AI LIFE RESCUE — Inno Setup script (v12.3 installer prep)
 ; ============================================================================
 ; STATUS: READY TO COMPILE, NOT YET COMPILED OR CODE-SIGNED.
 ;   - This script was prepared and reviewed in the Linux build VM. Inno Setup
@@ -7,11 +7,11 @@
 ;     ("Windows protected your PC") until a code-signing certificate is
 ;     bought and SignTool is configured below. Never claim it is signed.
 ; BUILD (on Windows, free): install Inno Setup 6 from https://jrsoftware.org/isinfo.php
-;   1. Extract ai-life-rescue-FIXED-v12.2.zip to a folder.
+;   1. Extract ai-life-rescue-FIXED-v12.3.zip to a folder.
 ;   2. Put this file in that folder's installer\ subfolder (as shipped).
 ;   3. Open it in Inno Setup Compiler and press Compile (or run:
 ;      "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\ai-life-rescue.iss)
-;   4. Output: installer\Output\AI-Life-Rescue-Setup-v12.2.exe
+;   4. Output: installer\Output\AI-Life-Rescue-Setup-v12.3.exe
 ; DESIGN: per-user install into %LOCALAPPDATA% — no administrator rights,
 ; no Python bundled (setup-and-run.bat detects/installs deps into .venv on
 ; first launch and asks before downloading the ~2 GB Ollama model).
@@ -20,7 +20,7 @@
 ; ============================================================================
 
 #define MyAppName "AI LIFE RESCUE"
-#define MyAppVersion "12.2.0"
+#define MyAppVersion "12.3.0"
 #define MyAppPublisher "AI LIFE RESCUE"
 #define MyAppURL "http://127.0.0.1:8000"
 
@@ -37,7 +37,7 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=Output
-OutputBaseFilename=AI-Life-Rescue-Setup-v12.2
+OutputBaseFilename=AI-Life-Rescue-Setup-v12.3
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
