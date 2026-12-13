@@ -20,7 +20,7 @@ def make_user(name):
     return c
 
 def test_registration_open_public():
-    # v12.1: anyone can register; bogus invite + reserved names rejected.
+    # v12.2: anyone can register; bogus invite + reserved names rejected.
     a = TestClient(app); a.cookies.clear(); a.headers.pop("X-CSRF-Token", None)
     r = a.post("/api/auth/register",
                json={"username": "open_user1", "password": "password-12345"})

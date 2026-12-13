@@ -486,7 +486,7 @@ def chat_stream(b: StreamIn):
         try:
             from backend.providers import generate_stream, provider_status
             if provider_status()["usable_now"]:
-                for tok in generate_stream(prompt):
+                for tok in generate_stream(prompt, model=b.model):
                     full.append(tok)
                     yield f"data: {json.dumps({'token': tok}, ensure_ascii=False)}\n\n"
                 if full:
@@ -501,9 +501,9 @@ def chat_stream(b: StreamIn):
         from backend.ollama_client import generate_stream as ollama_stream, pick_model, friendly_error, OllamaError
         model = pick_model("chat", b.model)
         if not model:
-            msg = ("কোনো লোকাল AI মডেল নেই (Ollama বন্ধ)। ভুয়া উত্তর দেব না।"
+            msg = ("কোনো AI মডেল নেই (cloud key নেই, Ollama বন্ধ)। ভুয়া উত্তর দেব না।"
                    if lang == "bn" else
-                   "No local AI model (Ollama offline). I will not fake a reply.")
+                   "No AI model available (no cloud key, Ollama offline). I will not fake a reply.")
             yield f"data: {json.dumps({'token': msg, 'mode': 'offline'}, ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"; return
         try:

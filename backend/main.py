@@ -363,7 +363,7 @@ def chat(body: ChatIn):
         ("বাংলায় উত্তর দাও।\n" if lang == "bn" else "Answer in English.\n") +
         ((_ctx + "\n") if _ctx else "") + "User: " + body.message[:8000])
     try:
-        preply = provider_generate(prompt)
+        preply = provider_generate(prompt, model=body.model)
     except Exception as e:
         preply = None; log("provider_error", str(e)[:200])
     if preply:
@@ -374,7 +374,7 @@ def chat(body: ChatIn):
                 "paid_after_warning": st["paid_after_warning"]}
     model = pick_model("chat", body.model)
     if not model:
-        reply = ("⚠️ No AI model is available (Ember provider not configured/free window ended, Ollama not running), "
+        reply = ("⚠️ No AI model is available (no cloud AI key — set GROQ_API_KEY/GEMINI_API_KEY/OPENROUTER_API_KEY in env — and Ollama not running), "
                  "so I cannot generate an AI reply — I will not fake one. "
                  "Install Ollama + run `ollama pull llama3.2:3b`, then retry. "
                  "Meanwhile, here is a rule-based plan for your request:\n" +
@@ -495,6 +495,12 @@ def models():
        "classification":pr["classification"],"status":"usable" if pr["usable_now"] else "not configured/paused",
        "model":pr["model"],"scope":"external","real_ai":pr["usable_now"],
        "last_checked":pr["last_checked"],"instructions":pr["note"]+" "+pr["paid_after_warning"]}]
+    for cp in pr.get("providers",[]):
+        if cp["id"]=="meta": continue
+        providers.append({"name":cp["name"],"classification":"WORKING" if cp["usable_now"] else "REQUIRES CREDENTIALS",
+          "status":"usable (free tier)" if cp["usable_now"] else f"not configured — set {cp['key_env']} in env",
+          "model":cp["model"],"models":cp["models"],"scope":"external","real_ai":cp["usable_now"],
+          "last_checked":pr["last_checked"],"instructions":cp["note"]+" Key stays in env only."})
     return {**st, "provider": pr, "providers": providers,
             "real_ai_available": bool(st["models"]) or pr["usable_now"],
             "response_mode": "real AI" if (st["models"] or pr["usable_now"]) else "fallback (not real AI)",
@@ -699,7 +705,7 @@ def integrations():
         pw=False
     return {"integrations": [
         {"name": "Ollama (local AI)", "status": "WORKING" if o["models"] else "REQUIRES EXTERNAL SERVER", "detail": "running, models: "+(", ".join(o["models"]) or "none") if o["available"] else "not running — install Ollama + ollama pull llama3.2:3b", "cost": "free"},
-        {"name": "Meta Muse Ember / OpenRouter", "status": pr["classification"], "detail": pr["note"], "cost": "free window, then paid guard"},
+        {"name": "Cloud AI (Groq/Gemini/OpenRouter/Ember)", "status": pr["classification"], "detail": pr["note"], "cost": "free tiers / free window, then paid guard"},
         {"name": "Email (SMTP)", "status": "WORKING" if _os.environ.get("SMTP_HOST") else "REQUIRES CREDENTIALS", "detail": "Set SMTP_* env vars; never paste password in UI/chat.", "cost": "free tier"},
         {"name": "Social publishing", "status": "PLACEHOLDER", "detail": "Draft queue works; publishing blocked until official API credentials connected. No fake posting.", "cost": "free"},
         {"name": "MCP plugins", "status": "REQUIRES EXTERNAL SERVER", "detail": "Registry ready; install a real MCP server. Admin + confirm gated.", "cost": "free/open-source"},

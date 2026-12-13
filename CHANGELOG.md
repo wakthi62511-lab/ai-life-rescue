@@ -1,5 +1,8 @@
 # Changelog
 
+## v12.2.0 — 2026-12-13
+- Cloud AI providers: Groq (primary free), Google Gemini, OpenRouter free models via env keys only (GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY); model selector lists available free models; honest status; Ollama + labelled fallback preserved. No keys in code/DB/UI.
+
 ## v12.1.0 — 2026-12-13
 - Open public registration: anyone can create a free account
   (username/password) from the login screen; first account still becomes

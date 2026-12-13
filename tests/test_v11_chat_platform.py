@@ -13,8 +13,8 @@ def _conv():
 
 
 def test_badge_and_models():
-    assert ">v12.1<" in open("frontend/index.html", encoding="utf-8").read()
-    assert c.get("/api/health").json()["version"] == "12.1.0"
+    assert ">v12.2<" in open("frontend/index.html", encoding="utf-8").read()
+    assert c.get("/api/health").json()["version"] == "12.2.0"
     d = c.get("/api/v11/models").json()
     assert "ollama" in d and "provider" in d and "environment" in d["note"]
 

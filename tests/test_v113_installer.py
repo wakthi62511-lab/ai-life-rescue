@@ -16,7 +16,7 @@ def test_setup_status_structure_and_honesty():
     r = c.get("/api/v113/setup-status")
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["badge"] == "v12.1" and d["version"] == "12.1.0"
+    assert d["badge"] == "v12.2" and d["version"] == "12.2.0"
     assert d["recommended_model"] == "llama3.2:3b"
     ids = [s["id"] for s in d["steps"]]
     assert ids == ["app_running", "database", "ollama_running",
@@ -50,7 +50,7 @@ def test_setup_status_requires_auth():
 def test_badge_and_wizard_frontend():
     html = (ROOT / "frontend/index.html").read_text()
     js = (ROOT / "frontend/app.js").read_text()
-    assert ">v12.1<" in html
+    assert ">v12.2<" in html
     assert "/api/v113/setup-status" in js and "setupDone" in js
     assert "First-run setup" in js
 
@@ -59,7 +59,7 @@ def test_launcher_scripts_one_click():
     setup = (ROOT / "setup-and-run.bat").read_text()
     run = (ROOT / "run.bat").read_text()
     for s in (setup, run):
-        assert "v12.1" in s
+        assert "v12.2" in s
         assert "127.0.0.1:8000/api/health" in s  # health-gated browser open
         assert "timeout /t 4" not in s           # no fixed-sleep guess
     assert "sys.version_info>=(3,11)" in setup   # Python version gate
@@ -87,4 +87,4 @@ def test_inno_script_ready_unsigned_no_admin():
     assert ".venv\\*" not in iss
     # uninstall data prompt defaults to keep
     assert "MB_DEFBUTTON2" in iss
-    assert 'MyAppVersion "12.1.0"' in iss
+    assert 'MyAppVersion "12.2.0"' in iss

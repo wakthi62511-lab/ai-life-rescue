@@ -201,15 +201,15 @@ def _generate(cid, message, model_req, language, attachment_ids):
     from backend.providers import generate as provider_generate, provider_status
     try:
         if provider_status()["usable_now"]:
-            reply = provider_generate(prompt)
+            reply = provider_generate(prompt, model=model_req)
             if reply:
-                return reply, f"provider:{provider_status()['model']}", None
+                return reply, f"provider:{model_req or provider_status()['model']}", None
     except Exception as e:
         audit("provider_error", str(e)[:200])
     from backend.ollama_client import pick_model, generate as ollama_generate, friendly_error, OllamaError
     model = pick_model("chat", model_req)
     if not model:
-        return ("⚠️ No AI model is available (Ollama offline / provider not configured), so I cannot "
+        return ("⚠️ No AI model is available (Ollama offline / no cloud AI key in env), so I cannot "
                 "generate an AI reply — I will not fake one. Install Ollama + `ollama pull llama3.2:3b`, "
                 "then retry.", "offline", None)
     try:
@@ -422,7 +422,10 @@ def models_status():
     return {"ollama": {"available": o["available"], "models": [
                 {"name": m, "vision": any(h in m.lower() for h in vision_hints)} for m in o["models"]]},
             "provider": {"usable_now": pr["usable_now"], "model": pr["model"],
+                         "provider": pr["provider"],
                          "classification": pr["classification"]},
+            "cloud_models": pr.get("available_models", []),
+            "cloud_providers": pr.get("providers", []),
             "real_ai_available": bool(o["models"]) or pr["usable_now"],
             "note": "API keys stay in environment variables — never entered or shown in the UI."}
 

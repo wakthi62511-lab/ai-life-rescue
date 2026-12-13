@@ -103,7 +103,7 @@ def test_chat_who_are_you_exact_even_after_poisoned_history():
 def test_chat_prompt_identity_before_history():
     captured = {}
 
-    def fake_provider(prompt):
+    def fake_provider(prompt, **kw):
         captured["prompt"] = prompt
         return "mock reply"
 
@@ -123,7 +123,7 @@ def test_stream_who_are_you_exact_and_prompt_identity():
 
     captured = {}
 
-    def fake_stream(prompt):
+    def fake_stream(prompt, **kw):
         captured["prompt"] = prompt
         yield "mock"
 
@@ -201,7 +201,7 @@ def test_research_prompt_identity_and_untrusted_sources():
 def test_task_and_skill_prompts_keep_global_identity():
     captured = []
 
-    def fake_provider(prompt):
+    def fake_provider(prompt, **kw):
         captured.append(prompt)
         return "completed result with enough length"
 
