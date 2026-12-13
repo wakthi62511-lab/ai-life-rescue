@@ -1,8 +1,8 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul
-title AI Life Rescue v12.5.0 - Uninstall
-REM v12.5.0: no parenthesized blocks, CRLF line endings required.
+title AI Life Rescue v12.5.1 - Uninstall
+REM v12.5.1: no parenthesized blocks, CRLF line endings required.
 REM Your data is NEVER deleted unless you type DELETE-DATA below.
 cd /d "%~dp0"
 if not exist "backend\main.py" if exist "ai-life-rescue\backend\main.py" cd /d "%~dp0ai-life-rescue"
@@ -14,7 +14,7 @@ pause
 exit /b 1
 :project_ok
 echo ============================================================
-echo  AI LIFE RESCUE v12.5.0 - Uninstall
+echo  AI LIFE RESCUE v12.5.1 - Uninstall
 echo  Folder: %CD%
 echo ============================================================
 echo(

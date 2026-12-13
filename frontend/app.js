@@ -179,10 +179,10 @@ async function render(){const m=$("main");m.innerHTML="<div class=card aria-busy
   if(page=="Studio"){const d=await api("/api/studio/status");const h=await api("/api/studio/history");
    m.innerHTML=`<div class=card><h2>🎨 Image & Video Studio</h2><p class=mut>${esc(d.honest_note)}</p><p>Pillow: ${d.pil} · ffmpeg: ${d.ffmpeg} · A1111: ${d.automatic1111_reachable} · Vision models: ${d.ollama_vision_models.join(", ")||"none"}</p>
    <input id=ip placeholder="Image prompt e.g. calm spa poster"><select id=istyle><option>modern</option><option>minimal</option><option>bold</option><option>natural</option></select>
-   <button class=act data-act="makeAiImage">✨ Generate AI image (free, Pollinations)</button>
-   <select id=aimodel><option value="flux">flux (quality)</option><option value="turbo">turbo (fast)</option></select>
+   <button class=act data-act="makeAiImage">✨ Generate AI image (free, no key)</button>
+   <select id=aimodel><option value="auto">auto (best free)</option><option value="turbo">turbo (fast)</option></select>
    <button class=ghost data-act="makeImage">Generate local art (not AI diffusion)</button>
-   <p class=mut>AI image is free with no key (Pollinations, best-effort): prompt is sent to Pollinations, can be slow/rate-limited. Local art works offline.</p><div id=iout></div>
+   <p class=mut>AI image is free with no key (OVHcloud SDXL → Pollinations fallback, best-effort): prompt is sent to the provider that answers, can be slow/rate-limited. Local art works offline.</p><div id=iout></div>
    <h3>Video slideshow (ffmpeg)</h3><input id=vt placeholder="Video title"><textarea id=vscenes placeholder="One scene text per line">Plant problem hook\nCare tip\nFollow for more</textarea>
    <button class=act data-act="makeVideo">Make slideshow MP4</button><div id=vout></div>
    <h3>🎬 Video maker: prompt + picture (ffmpeg, not AI video)</h3>

@@ -1,5 +1,18 @@
 # Changelog
 
+## v12.5.1 — 2026-12-14
+- AI image fix: Pollinations flux/default now 503/402 anonymous
+  (1 image/45s/IP free limit), so Studio AI image uses a free no-key
+  fallback chain verified live from the VM on 2026-12-13:
+  OVHcloud Stable Diffusion XL anonymous (200, b64 PNG; ~2 req/min/IP,
+  can 429) -> Pollinations turbo (200) -> Pollinations sana (200).
+  HF router 401 anonymous and AI Horde submit timeout were tested and
+  rejected. Every failure falls through; final 502 lists providers
+  tried and points to local PIL art. Image payloads are magic-byte
+  validated. Default model is now "auto" ("flux" kept as legacy alias
+  for best-available, never promised). Kill switch ALR_IMAGE_AI=0 and
+  OVH_IMAGE_MODEL override unchanged in spirit.
+
 ## v12.5.0 — 2026-12-14
 - Advance features, all free/env-gated, no payment activation, no fake:
   Google + Facebook OAuth login (authorization-code, state-checked,

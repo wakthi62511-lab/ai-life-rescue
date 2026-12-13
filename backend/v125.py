@@ -12,8 +12,10 @@
 2. Email notifications via SMTP env (SMTP_HOST/PORT/USER/PASSWORD/FROM):
    welcome email on signup, feedback notification to ALR_FEEDBACK_EMAIL,
    admin test-send. Disabled (honest no-op) when SMTP is unset.
-3. AI image generation via Pollinations free image API (no key) in
-   Studio, server-side fetch + saved file, honest limits. Kill switch
+3. AI image generation in Studio via free no-key fallback chain
+   (OVHcloud SDXL -> Pollinations turbo/sana; v12.5.1, Pollinations
+   flux/default 503/402 anonymous), server-side fetch, honest limits.
+   Kill switch
    ALR_IMAGE_AI=0. Local PIL art remains available and labelled.
 4. PWA readiness: /manifest.webmanifest (shortcuts + screenshots),
    /sw.js, icons, and /.well-known/assetlinks.json for TWA/Play Store
@@ -21,7 +23,7 @@
 Voice chat UI and stronger free models live in frontend/app.js and
 backend/providers.py respectively.
 """
-import os, re, secrets, smtplib, sqlite3, threading, uuid
+import base64, os, re, secrets, smtplib, sqlite3, threading, uuid
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
@@ -410,17 +412,35 @@ def feedback_list(request: Request):
 
 
 # ---------------------------------------------------------------- AI image
-IMAGE_MODELS = ["flux", "turbo"]
-IMAGE_NOTE = ("Free AI image via Pollinations (no key, best-effort): prompts are "
-              "sent to Pollinations, generation can be slow or rate-limited, "
-              "and quality/availability are not guaranteed. Local PIL art "
-              "remains available offline and is labelled as not AI diffusion.")
+# v12.5.1 fallback chain (all free, no key; verified live from VM
+# 2026-12-13): OVHcloud SDXL anonymous -> Pollinations turbo -> sana.
+# Pollinations flux/default returned 503/402 anonymous (1 image/45s/IP
+# free limit), so flux is no longer promised. OVH anonymous is
+# ~2 req/min/IP/model and can 429; Pollinations can 402/503. Every
+# failure falls through; final error lists what was tried. Never fake.
+IMAGE_MODELS = ["auto", "flux", "turbo"]
+IMAGE_PROVIDERS = [
+    {"id": "ovh-sdxl", "name": "OVHcloud Stable Diffusion XL (free, no key)"},
+    {"id": "pollinations-turbo", "name": "Pollinations turbo (free, no key)"},
+    {"id": "pollinations-sana", "name": "Pollinations sana (free, no key)"},
+]
+IMAGE_NOTE = ("Free AI image, no key, best-effort fallback chain: "
+              "OVHcloud SDXL -> Pollinations turbo/sana. Prompts are sent "
+              "to the provider that answers; generation can be slow or "
+              "rate-limited (OVH ~2/min/IP, Pollinations 1 image/45s/IP) "
+              "and availability is not guaranteed. Local PIL art remains "
+              "available offline and is labelled as not AI diffusion.")
+OVH_IMAGE_URL = ("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
+                 "/images/generations")
+OVH_IMAGE_MODEL = os.environ.get("OVH_IMAGE_MODEL",
+                                 "stable-diffusion-xl-base-v10")
 
 
 @router.get("/api/studio/image-ai/status")
 def image_ai_status():
     return {"available": os.environ.get("ALR_IMAGE_AI", "1") != "0",
-            "provider": "Pollinations free image API (no key)",
+            "provider": " -> ".join(x["name"] for x in IMAGE_PROVIDERS),
+            "providers": IMAGE_PROVIDERS,
             "models": IMAGE_MODELS, "note": IMAGE_NOTE}
 
 
@@ -428,25 +448,77 @@ class AiImageIn(BaseModel):
     prompt: str
     width: int = 1024
     height: int = 1024
-    model: str = "flux"
+    model: str = "auto"
 
 
-def _fetch_ai_image(prompt, width, height, model):
+def _valid_image(content, ctype):
+    if not content or len(content) < 1000 or len(content) > 12 * 1024 * 1024:
+        return False
+    if content[:8] == b"\x89PNG\r\n\x1a\n":
+        return True
+    if content[:3] == b"\xff\xd8\xff":
+        return True
+    return bool(ctype and ctype.startswith("image/")
+                and content[:4] == b"RIFF")
+
+
+def _fetch_ovh_image(prompt, width, height):
+    size = f"{width}x{height}"
+    r = requests.post(OVH_IMAGE_URL, timeout=180, json={
+        "model": OVH_IMAGE_MODEL, "prompt": prompt[:500], "n": 1,
+        "size": size, "response_format": "b64_json"})
+    if not r.ok:
+        raise RuntimeError(f"OVH SDXL {r.status_code}")
+    data = (r.json().get("data") or [{}])[0]
+    b64 = data.get("b64_json") or ""
+    if not b64:
+        raise RuntimeError("OVH SDXL returned no image data")
+    content = base64.b64decode(b64)
+    if not _valid_image(content, "image/png"):
+        raise RuntimeError("OVH SDXL returned invalid image")
+    return content, "image/png", "OVHcloud SDXL AI image (free, no key)"
+
+
+def _fetch_pollinations_image(prompt, width, height, model):
     url = (f"https://image.pollinations.ai/prompt/{quote(prompt[:500])}"
            f"?width={width}&height={height}&model={model}&nologo=true"
            f"&seed={secrets.randbelow(1_000_000)}")
     r = requests.get(url, timeout=120)
     if not r.ok:
-        raise HTTPException(502, f"Pollinations image failed ({r.status_code}). "
-                            "Free tier may be rate-limited — wait and retry, "
-                            "or use local art.")
+        raise RuntimeError(f"Pollinations {model} {r.status_code}")
     ctype = r.headers.get("content-type", "")
-    if not ctype.startswith("image/") or len(r.content) < 1000:
-        raise HTTPException(502, "Pollinations did not return an image "
-                            "(free limit reached?). Wait and retry, or use local art.")
-    if len(r.content) > 12 * 1024 * 1024:
-        raise HTTPException(502, "Generated image too large")
-    return r.content, ctype
+    if not _valid_image(r.content, ctype):
+        raise RuntimeError(f"Pollinations {model} returned no image")
+    return (r.content, ctype or "image/jpeg",
+            f"Pollinations AI image ({model}, free, no key)")
+
+
+def _fetch_ai_image(prompt, width, height, model="auto"):
+    """Returns (content, ctype, engine). Chain order depends on the
+    requested style; 'flux' is kept as a legacy alias for best-available
+    (Pollinations flux itself is 503 anonymous, never promised)."""
+    if model == "turbo":
+        attempts = [
+            lambda: _fetch_pollinations_image(prompt, width, height, "turbo"),
+            lambda: _fetch_ovh_image(prompt, width, height),
+            lambda: _fetch_pollinations_image(prompt, width, height, "sana"),
+        ]
+    else:  # auto / flux legacy
+        attempts = [
+            lambda: _fetch_ovh_image(prompt, width, height),
+            lambda: _fetch_pollinations_image(prompt, width, height, "turbo"),
+            lambda: _fetch_pollinations_image(prompt, width, height, "sana"),
+        ]
+    errors = []
+    for attempt in attempts:
+        try:
+            return attempt()
+        except Exception as e:  # provider down/limited -> next in chain
+            errors.append(str(e)[:120])
+    raise HTTPException(
+        502, "All free AI image providers are busy/limited right now ("
+        + "; ".join(errors) + "). Wait a minute and retry, or use "
+        "local art (offline).")
 
 
 @router.post("/api/studio/image-ai")
@@ -464,14 +536,13 @@ def studio_image_ai(body: AiImageIn, request: Request):
     u = session_user(request)
     if rate_limited(f"image-ai:{u['id'] if u else 'anon'}", 20, 3600):
         raise HTTPException(429, "Image limit: 20/hour. Free provider protection.")
-    content, ctype = _fetch_ai_image(prompt, body.width, body.height, body.model)
+    content, ctype, engine = _fetch_ai_image(prompt, body.width, body.height, body.model)
     ext = ".png" if "png" in ctype else ".jpg"
     gid = uuid.uuid4().hex[:12]
     rel = f"studio/ai-image-{gid}{ext}"
     f = FILES_DIR / rel
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(content)
-    engine = f"Pollinations AI image ({body.model}, free, no key)"
     try:
         from backend.hardening import uid as _uid
         c = db()
@@ -522,7 +593,7 @@ def assetlinks():
 @router.get("/api/v125/features")
 def features_status(request: Request):
     return {
-        "version": "12.5.0",
+        "version": "12.5.1",
         "oauth": {p: oauth_configured(p) for p in PROVIDERS},
         "email_notifications": smtp_configured(),
         "ai_image": os.environ.get("ALR_IMAGE_AI", "1") != "0",

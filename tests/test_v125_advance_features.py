@@ -12,8 +12,8 @@ c = TestClient(app)
 
 
 def test_version_and_badge():
-    assert c.get("/api/health").json()["version"] == "12.5.0"
-    assert ">v12.5.0<" in open("frontend/index.html", encoding="utf-8").read()
+    assert c.get("/api/health").json()["version"] == "12.5.1"
+    assert ">v12.5.1<" in open("frontend/index.html", encoding="utf-8").read()
 
 
 def test_oauth_not_configured_honest(monkeypatch):
@@ -113,13 +113,14 @@ def test_email_send_mocked_smtp(monkeypatch):
 
 def test_ai_image_mocked_and_limits(monkeypatch):
     monkeypatch.setattr(v125, "_fetch_ai_image",
-                        lambda prompt, w, h, m: (b"\xff\xd8" + b"x" * 5000,
-                                                 "image/jpeg"))
+                        lambda prompt, w, h, m: (b"\xff\xd8\xff" + b"x" * 5000,
+                                                 "image/jpeg",
+                                                 "OVHcloud SDXL AI image (free, no key)"))
     r = c.post("/api/studio/image-ai",
                json={"prompt": "a calm spa poster", "model": "flux"})
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["ok"] and "Pollinations" in d["engine"] and d["download"]
+    assert d["ok"] and "SDXL" in d["engine"] and d["download"]
     assert c.post("/api/studio/image-ai",
                   json={"prompt": "x", "model": "flux"}).status_code == 400
     assert c.post("/api/studio/image-ai",
@@ -166,4 +167,4 @@ def test_pwa_manifest_sw_and_twa(monkeypatch):
 
 def test_features_status_no_payments():
     d = c.get("/api/v125/features").json()
-    assert d["version"] == "12.5.0" and "NOT activated" in d["payments"]
+    assert d["version"] == "12.5.1" and "NOT activated" in d["payments"]

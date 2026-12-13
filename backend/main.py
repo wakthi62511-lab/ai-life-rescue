@@ -714,7 +714,7 @@ def integrations():
         {"name": "Browser automation (Playwright)", "status": "PARTIALLY WORKING" if pw else "REQUIRES EXTERNAL SERVER", "detail": "Installed; Chromium may need: python -m playwright install chromium. Requests fallback labelled.", "cost": "free/open-source"},
         {"name": "Voice (Web Speech)", "status": "PARTIALLY WORKING", "detail": "Needs Chrome/Edge mic + voice pack; bn-BD depends on browser.", "cost": "free"},
         {"name": "Scheduler", "status": "PARTIALLY WORKING", "detail": "Background due-run + v9 safe workflows (allowlisted local actions, history, retry). Sensitive actions never automated.", "cost": "free"},
-        {"name": "Studio image", "status": "PARTIALLY WORKING", "detail": "AI image via Pollinations free API (no key, rate-limited) + local PIL art labelled not AI diffusion.", "cost": "free"},
+        {"name": "Studio image", "status": "PARTIALLY WORKING", "detail": "AI image via free no-key fallback chain OVHcloud SDXL -> Pollinations turbo/sana (rate-limited) + local PIL art labelled not AI diffusion.", "cost": "free"},
         {"name": "Social login (Google/Facebook)", "status": "WORKING" if (_os.environ.get("GOOGLE_CLIENT_ID") or _os.environ.get("FACEBOOK_CLIENT_ID")) else "REQUIRES CREDENTIALS", "detail": "Set GOOGLE_CLIENT_ID/SECRET or FACEBOOK_CLIENT_ID/SECRET env vars (free OAuth app). Disabled honestly until then.", "cost": "free"},
         {"name": "Studio video", "status": "PARTIALLY WORKING", "detail": "Real ffmpeg slideshow MP4" if _sh.which("ffmpeg") else "ffmpeg not found — install ffmpeg for slideshow MP4. Not AI video.", "cost": "free"},
         {"name": "SQLite database", "status": "WORKING", "detail": "Local, per-user isolation.", "cost": "free"},
