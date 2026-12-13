@@ -12,8 +12,8 @@ c = TestClient(app)
 
 
 def test_version_and_badge():
-    assert c.get("/api/health").json()["version"] == "12.5.1"
-    assert ">v12.5.1<" in open("frontend/index.html", encoding="utf-8").read()
+    assert c.get("/api/health").json()["version"] == "12.6.0"
+    assert ">v12.6.0<" in open("frontend/index.html", encoding="utf-8").read()
 
 
 def test_oauth_not_configured_honest(monkeypatch):
@@ -167,4 +167,4 @@ def test_pwa_manifest_sw_and_twa(monkeypatch):
 
 def test_features_status_no_payments():
     d = c.get("/api/v125/features").json()
-    assert d["version"] == "12.5.1" and "NOT activated" in d["payments"]
+    assert d["version"] == "12.6.0" and "NOT activated" in d["payments"]

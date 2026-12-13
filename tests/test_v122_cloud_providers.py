@@ -58,7 +58,7 @@ def test_selected_gemini_model_routes(monkeypatch):
         assert providers.generate("hi", model="gemini:gemini-2.5-flash-lite") == "Gemini reply"
         assert "generativelanguage.googleapis.com" in post.call_args[0][0]
         assert post.call_args[1]["json"]["model"] == "gemini-2.5-flash-lite"
-    # v12.5.1: selected provider without key falls through chain, never offline
+    # v12.6.0: selected provider without key falls through chain, never offline
     with patch("backend.providers.requests.post", return_value=_mock("Chain reply")) as post2:
         assert providers.generate("hi", model="openrouter:meta/muse-ember-1.1:free") == "Chain reply"
         assert "groq.com" in post2.call_args[0][0]
@@ -82,5 +82,5 @@ def test_model_override_and_v11_models(monkeypatch):
     assert "groq-test-not-real" not in str(d)
 
 def test_badge_v122():
-    assert ">v12.5.1<" in open("frontend/index.html", encoding="utf-8").read()
-    assert client.get("/api/health").json()["version"] == "12.5.1"
+    assert ">v12.6.0<" in open("frontend/index.html", encoding="utf-8").read()
+    assert client.get("/api/health").json()["version"] == "12.6.0"

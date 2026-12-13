@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_version_and_public_plans():
     c = TestClient(app)
-    assert c.get("/api/health").json()["version"] == "12.5.1"
+    assert c.get("/api/health").json()["version"] == "12.6.0"
     d = c.get("/api/v120/plans").json()  # public, no login
-    assert d["badge"] == "v12.5.1"
+    assert d["badge"] == "v12.6.0"
     assert set(d["plans"]) == {"free", "early_access", "premium", "pro"}
     assert d["plans"]["premium"]["price_usd_month"] == 9.99
     ea = d["early_access"]

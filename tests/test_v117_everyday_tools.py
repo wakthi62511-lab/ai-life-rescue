@@ -22,10 +22,10 @@ HTML = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
 
 def test_version_badge_v117():
     c = TestClient(app)
-    assert c.get("/api/health").json()["version"] == "12.5.1"
-    assert ">v12.5.1<" in HTML
+    assert c.get("/api/health").json()["version"] == "12.6.0"
+    assert ">v12.6.0<" in HTML
     d = c.get("/api/v117/speed").json()
-    assert d["badge"] == "v12.5.1" and d["fast_mode_model"] == "llama3.2:3b"
+    assert d["badge"] == "v12.6.0" and d["fast_mode_model"] == "llama3.2:3b"
     assert "slower" in d["note"]
 
 
@@ -137,7 +137,7 @@ def test_onboarding_help_feedback_export():
     assert r.status_code == 200
     assert "attachment" in r.headers["content-disposition"]
     data = json.loads(r.text)
-    assert data["version"] == "12.5.1"
+    assert data["version"] == "12.6.0"
     assert "password" not in r.text.lower().replace(
         "no passwords/tokens/secrets included", "")
 

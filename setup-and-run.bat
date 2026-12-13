@@ -1,8 +1,8 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul
-title AI Life Rescue v12.5.1 - Setup and Run
-REM v12.5.1 fix: no parenthesized blocks anywhere in this file.
+title AI Life Rescue v12.6.0 - Setup and Run
+REM v12.6.0 fix: no parenthesized blocks anywhere in this file.
 REM An unescaped closing parenthesis inside a block ended the block
 REM early in v11.3 and caused: . was unexpected at this time
 REM This file must keep CRLF line endings for cmd.exe labels.
@@ -17,7 +17,7 @@ exit /b 1
 :project_ok
 echo Project folder: %CD%
 echo ============================================================
-echo  AI LIFE RESCUE v12.5.1 - Windows One-Click Setup
+echo  AI LIFE RESCUE v12.6.0 - Windows One-Click Setup
 echo  Local only: http://127.0.0.1:8000
 echo ============================================================
 echo(
@@ -178,7 +178,7 @@ goto :start_app
 echo [WARNING] DB backup failed, app still starting.
 :start_app
 echo(
-echo Starting AI Life Rescue v12.5.1 at http://127.0.0.1:8000
+echo Starting AI Life Rescue v12.6.0 at http://127.0.0.1:8000
 echo Browser will open when ready. Stop with Ctrl+C in this window.
 echo(
 start "" /min cmd /c "for /l %%i in (1,1,30) do (curl -s -m 2 http://127.0.0.1:8000/api/health | findstr /C:\"ok\" >nul && start http://127.0.0.1:8000 && exit) & timeout /t 2 /nobreak >nul"

@@ -125,7 +125,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 return resp
         if path.startswith("/api/") and rate_limited(f"api:{ip}", API_LIMIT, API_WINDOW):
             resp = JSONResponse({"detail": "Rate limit exceeded. Slow down and retry shortly."}, status_code=429)
-        elif path.startswith("/api/") and path not in PUBLIC_API and not path.startswith("/api/v11/shared/") and not (
+        elif path.startswith("/api/") and path not in PUBLIC_API and not path.startswith("/api/v11/shared/") and not path.startswith("/api/v1/") and not (
                 path.startswith("/api/auth/oauth/") and path.endswith(("/start", "/callback"))):
             user = session_user(request)
             set_current_user(user)
@@ -774,6 +774,9 @@ app.include_router(v120_router)
 from backend.v125 import router as v125_router, ensure_tables as _v125_init
 app.include_router(v125_router)
 _v125_init()
+from backend.v126 import router as v126_router, ensure_tables as _v126_init
+app.include_router(v126_router)
+_v126_init()
 
 @app.get("/landing")
 def landing_page():

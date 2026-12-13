@@ -1,5 +1,24 @@
 # Changelog
 
+## v12.6.0 — 2026-12-14
+- Advance features round 2, all free, no payment activation, no fake:
+  Document Q&A (Files page): upload txt/md/csv/json/log/pdf (5 MB,
+  PDF magic-byte checked, pypdf extract), per-user storage, grounded
+  answers with chunk citations via the free provider chain, labelled
+  extractive excerpts when no provider replies. Admin analytics
+  (Settings, admin only): real DB counts — users/signups 14d, chats,
+  images, feedback, documents, API keys, reminders. User API keys
+  (Settings): generate shown-once (SHA-256 hash stored), list, revoke;
+  POST /api/v1/chat Bearer auth, per-key rate limit
+  (ALR_APIKEY_LIMIT/hour, default 30), honest 503 when no free
+  provider answers. Reminders + browser notifications (Settings):
+  once/daily/weekly, Notification API opt-in, fires while a tab is
+  open — no server push configured, stated honestly. AI Agents
+  Gallery (Agents page): 12 presets (Business Coach, CV Writer,
+  Study Tutor, Bangla Writer, Code Helper, Social Creator, Money
+  Planner, Email Writer, Researcher, Scam Checker, Health Guide,
+  Idea Spark) run through the free chain with honest fallback.
+
 ## v12.5.1 — 2026-12-14
 - AI image fix: Pollinations flux/default now 503/402 anonymous
   (1 image/45s/IP free limit), so Studio AI image uses a free no-key

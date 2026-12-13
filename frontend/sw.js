@@ -1,6 +1,6 @@
-// AI LIFE RESCUE service worker (v12.5): app-shell cache only.
+// AI LIFE RESCUE service worker (v12.6): app-shell cache only.
 // API calls are never cached (auth/chat data must stay live and private).
-const CACHE = "alr-shell-v12.5";
+const CACHE = "alr-shell-v12.6";
 const SHELL = ["/", "/static/app.css", "/static/app.js",
   "/static/icons/icon-192.png", "/static/icons/icon-512.png",
   "/manifest.webmanifest"];

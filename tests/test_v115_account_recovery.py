@@ -20,7 +20,7 @@ def test_platforms_listed_with_safety_promise():
     r = c.get("/api/v115/recovery/platforms")
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["badge"] == "v12.5.1" and d["version"] == "12.5.1"
+    assert d["badge"] == "v12.6.0" and d["version"] == "12.6.0"
     assert {p["id"] for p in d["platforms"]} == EXPECTED
     assert "never asks for your password" in d["promise"]
     assert any("scam" in x.lower() for x in d["never_share"])
@@ -105,6 +105,6 @@ def test_frontend_recovery_page_wired_and_version_badge():
     start = js.index('page=="Recovery"')
     end = js.index('page=="Safety"')
     assert 'type="password"' not in js[start:end]
-    assert ">v12.5.1<" in (ROOT / "frontend/index.html").read_text()
+    assert ">v12.6.0<" in (ROOT / "frontend/index.html").read_text()
     c = TestClient(app)
-    assert c.get("/api/health").json()["version"] == "12.5.1"
+    assert c.get("/api/health").json()["version"] == "12.6.0"

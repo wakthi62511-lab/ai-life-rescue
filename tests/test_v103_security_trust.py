@@ -9,8 +9,8 @@ c = TestClient(app)
 
 
 def test_badge_v103():
-    assert ">v12.5.1<" in open("frontend/index.html", encoding="utf-8").read()
-    assert c.get("/api/health").json()["version"] == "12.5.1"
+    assert ">v12.6.0<" in open("frontend/index.html", encoding="utf-8").read()
+    assert c.get("/api/health").json()["version"] == "12.6.0"
 
 
 def test_host_allowlist_blocks_rebinding_host():
