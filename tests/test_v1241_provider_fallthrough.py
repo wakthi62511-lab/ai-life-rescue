@@ -1,4 +1,4 @@
-"""v12.6.1: selected/default provider failure falls through chain to
+"""v12.7: selected/default provider failure falls through chain to
 Pollinations/OVH instead of offline. Masked key = no key. Mocked HTTP."""
 import os, tempfile
 os.environ.setdefault("ALR_DB", tempfile.mktemp(suffix=".db"))
@@ -65,4 +65,4 @@ def test_ollama_model_name_not_hijacked(monkeypatch):
     assert providers._targets("llama3.2:3b") == []
 
 def test_version():
-    assert ">v12.6.1<" in open("frontend/index.html", encoding="utf-8").read()
+    assert ">v12.7<" in open("frontend/index.html", encoding="utf-8").read()

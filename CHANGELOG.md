@@ -1,5 +1,13 @@
 # Changelog
 
+## v12.7.0 — LAST advance features (free, no key)
+- Web search in chat (Chat first card): no-key search (Bing RSS/DDG/SearXNG) + grounded answer with numbered citations; AI busy = labelled source list, no sources = honest unavailable.
+- Multi-model compare: Pollinations openai-fast vs OVH Llama 3.3 70B side by side, per-model honest failure.
+- OCR image-to-text (Files): OVH Qwen2.5-VL anonymous → Pollinations vision → local tesseract if installed → honest 503 with tried list.
+- Translator Bangla ⇄ English (Tools) via free chain, auto-detect, honest 503 when busy.
+- Automation templates (Automation first card): daily summary, email draft, social post pack one-click; labelled structure-only fallback.
+- Badge v12.7, cache-bust ?v=12.7.0. Payments NOT activated.
+
 ## v12.6.1 — visibility + cache + doc Q&A chain fix
 - Root cause: v12.6 sections were at the bottom of long Settings/Agents pages and /static/app.js was cache-first (SW + max-age=3600), so live testers saw stale/buried UI.
 - Agents Gallery is now the first card on Agents; Document Q&A first on Files; Admin analytics (auto-loads), My API keys and Reminders right under Settings.

@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://ai-life-rescue.pages.dev/sitemap.xml

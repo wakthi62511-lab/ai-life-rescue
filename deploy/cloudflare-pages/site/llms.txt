@@ -1,0 +1,6 @@
+# AI LIFE RESCUE
+> Personal AI operating system: chat, research with real sources, hacked-account recovery guidance (official routes only), scam checks, CV/invoice/study tools, English + Bangla. 2 months early access free, no card.
+- App: https://ai-life-rescue-production.up.railway.app/
+- Landing: https://ai-life-rescue.pages.dev/
+- Pricing: https://ai-life-rescue.pages.dev/pricing.md
+- GitHub: https://github.com/wakthi62511-lab/ai-life-rescue

@@ -779,6 +779,8 @@ _v125_init()
 from backend.v126 import router as v126_router, ensure_tables as _v126_init
 app.include_router(v126_router)
 _v126_init()
+from backend.v127 import router as v127_router
+app.include_router(v127_router)
 
 @app.get("/landing")
 def landing_page():

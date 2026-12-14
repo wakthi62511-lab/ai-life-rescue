@@ -520,7 +520,7 @@ def agent_run(agent_id: str, body: AgentRunIn, request: Request):
 @router.get("/api/v126/features")
 def features_status(request: Request):
     _user(request); ensure_tables()
-    return {"version": "12.6.1",
+    return {"version": "12.7.0",
             "document_qa": "live (txt/md/csv/json/log/pdf, grounded, citations)",
             "admin_analytics": "live (admin only, real DB counts)",
             "api_keys": "live (POST /api/v1/chat, Bearer key, rate-limited)",

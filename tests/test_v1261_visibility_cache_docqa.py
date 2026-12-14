@@ -1,4 +1,4 @@
-"""v12.6.1: v12.6 sections visible at top, no stale JS, doc Q&A chain."""
+"""v12.7: v12.6 sections visible at top, no stale JS, doc Q&A chain."""
 import re
 from pathlib import Path
 
@@ -39,9 +39,9 @@ def test_settings_analytics_apikeys_visible_and_autoload():
 
 
 def test_no_stale_js_cache():
-    assert "/static/app.js?v=12.6.1" in INDEX
-    assert "/static/app.css?v=12.6.1" in INDEX
-    assert "alr-shell-v12.6.1" in SW
+    assert "/static/app.js?v=12.7.0" in INDEX
+    assert "/static/app.css?v=12.7.0" in INDEX
+    assert "alr-shell-v12.7" in SW
     assert "Network-first" in SW
     main = (ROOT / "backend/main.py").read_text(encoding="utf-8")
     assert '"/static/app.js", "/static/app.css"' in main
@@ -84,4 +84,4 @@ def test_doc_qa_extractive_reports_provider_error(monkeypatch):
 
 
 def test_badge():
-    assert ">v12.6.1<" in INDEX
+    assert ">v12.7<" in INDEX
