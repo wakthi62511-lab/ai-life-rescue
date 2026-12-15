@@ -70,10 +70,20 @@ CATALOG = [
      "base_url": "https://api.meta.ai/v1", "model_env": "MODEL_NAME",
      "models": ["muse-ember-1.1"],
      "note": "Free through 2026-12-15 23:59 PT, then paused unless MODEL_ALLOW_PAID=1."},
+    {"id": "kilo", "name": "Kilo Gateway (free, no key)",
+     "key_env": (), "no_key": True,
+     "base_url": "https://api.kilo.ai/api/gateway",
+     "model_env": "KILO_MODEL",
+     "models": ["nvidia/nemotron-3.5-lightning:free", "kilo-auto/free",
+                "meta/muse-ember-1.1:free", "z-ai/glm-5.3:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
+     "note": ("Free no-key fallback via Kilo Gateway ':free' models only; "
+              "each model has its own rate bucket, so the chain tries "
+              "several. No account/key/card.")},
     {"id": "pollinations", "name": "Pollinations (free, no key, limited)",
      "key_env": (), "no_key": True, "chat_path": "",
      "base_url": "https://text.pollinations.ai/openai",
-     "model_env": "POLLINATIONS_MODEL", "models": ["openai-fast", "openai", "openai-large", "mistral", "deepseek"],
+     "model_env": "POLLINATIONS_MODEL", "models": ["openai-fast"],
      "note": ("Free no-key fallback: about 100 replies/day per IP, at least "
               "45 seconds apart, best-effort legacy API. Larger models "
               "(openai-large/mistral/deepseek) listed when available; "
@@ -84,7 +94,8 @@ CATALOG = [
      "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
      "model_env": "OVH_MODEL",
      "models": ["gpt-oss-20b", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b",
-                "Meta-Llama-3_1-405B-Instruct", "Qwen3-Coder-30B-A3B-Instruct"],
+                "Mistral-Small-3.2-24B-Instruct-2506", "Qwen3.5-9B",
+                "DeepSeek-V4.1-Flash-1017"],
      "note": ("Free anonymous fallback: 2 requests/minute per IP per model, "
               "best-effort. No account/key/card; prompts go to OVHcloud EU.")},
 ]
@@ -231,7 +242,10 @@ def _targets(model=None, now=None):
     for spec in CATALOG:
         e = _entry(spec, now)
         if e["usable_now"]:
-            chain.append((e, e["model"]))
+            # No-key providers rate-limit per model/IP (Pollinations 402,
+            # OVH/Kilo 429), so try every free model before giving up.
+            models = e["models"] if e["no_key"] else [e["model"]]
+            chain.extend((e, m) for m in models)
     if model and model != "auto" and ":" in model:
         pid, _, mname = model.partition(":")
         if pid not in {spec["id"] for spec in CATALOG}:
