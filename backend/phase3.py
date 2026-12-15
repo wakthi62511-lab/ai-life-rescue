@@ -107,7 +107,7 @@ def studio_status():
     except Exception: pass
     return {"pil":pil_ok(),"ffmpeg":bool(shutil.which("ffmpeg")),"automatic1111_configured":bool(sd_url),
             "automatic1111_reachable":sd,"ollama_vision_models":vision,
-            "honest_note":"Built-in image = local PIL placeholder art (NOT AI diffusion). True AI image needs local Stable Diffusion/A1111 (heavy on RX580) or a paid API — never faked. Video = ffmpeg slideshow, not AI video generation."}
+            "honest_note":"AI image uses free no-key providers (best-effort). Built-in art is labelled honestly (NOT AI diffusion). Video = ffmpeg slideshow/editing, not AI video generation."}
 class PromptIn(BaseModel): prompt:str; style:str="modern"
 @router.post("/api/studio/prompt-enhance")
 def prompt_enhance(b:PromptIn):
@@ -217,7 +217,7 @@ def integrations_audit():
       {"name":"Scheduler","status":"background thread + recovery","credentials_needed":"none"},
       {"name":"Ollama","status":"see /api/models","credentials_needed":"Free local install + model pull; no key."},
       {"name":"Stable Diffusion A1111","status":"configured" if os.environ.get("AUTOMATIC1111_URL") else "not configured",
-       "credentials_needed":"Local A1111 URL in env AUTOMATIC1111_URL. Heavy on RX580; optional."}]}
+       "credentials_needed":"Optional local A1111 URL in env AUTOMATIC1111_URL."}]}
 class CheckIn(BaseModel): name:str
 @router.post("/api/integrations/check")
 def integrations_check(b:CheckIn):

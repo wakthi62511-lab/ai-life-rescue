@@ -5,7 +5,7 @@ input, nothing invented), invoice maker (exact math), study planner +
 quiz from user's own notes, medicine reminders (reminder only, NOT
 medical advice), expense tracker, meeting-notes summary (extractive).
 Plus: onboarding checklist, help/FAQ, local feedback form (stored only
-on this PC, never sent anywhere), per-user data export (JSON download,
+in the app database), per-user data export (JSON download,
 secrets/passwords never included), speed/fast-mode info.
 
 Speed: default model is llama3.2:3b (fast mode) — see ollama_client
@@ -55,18 +55,18 @@ def _lines(s, limit=50):
 def speed_info():
     return {
         "version": VERSION, "badge": BADGE,
-        "fast_mode_model": FAST_MODEL,
-        "default_model": FAST_MODEL,
-        "note": ("Fast mode is the default: llama3.2:3b (~2 GB) answers "
-                 "quickly on this PC. Bigger models (e.g. qwen3.5:4b) "
-                 "can be smarter but reply slower — pick them in Chat "
-                 "only when you need quality over speed."),
+        "fast_mode_model": "auto",
+        "default_model": "auto",
+        "note": ("Auto is the default: it picks the best free cloud model "
+                 "available right now, no key or install needed. Bigger "
+                 "models can be smarter but reply slower — pick them in "
+                 "Chat only when you need quality over speed."),
         "tips": [
-            "Keep llama3.2:3b selected in Chat for everyday questions.",
-            "First reply after opening Ollama is slowest (model loading); "
-            "later replies are faster while it stays warm.",
+            "Keep Auto selected in Chat for everyday questions.",
+            "Free models can be busy at peak times; Auto falls through to "
+            "the next free model automatically.",
             "Shorter questions and shorter pasted text = faster replies.",
-            "Close heavy apps/games while chatting on 16 GB RAM.",
+            "Shorter pasted text = faster replies.",
         ],
     }
 
@@ -410,9 +410,9 @@ def meeting_summary(b: MeetingIn):
 # ------------------------------------------------- onboarding/help/feedback
 ONBOARDING = [
     {"id": "account", "label": "Create your account / log in",
-     "detail": "First account becomes admin. Data stays on this PC."},
-    {"id": "model", "label": "Fast AI model ready (llama3.2:3b)",
-     "detail": "Install Ollama free, then: ollama pull llama3.2:3b — fast mode default."},
+     "detail": "First account becomes admin."},
+    {"id": "model", "label": "Free AI model ready (Auto)",
+     "detail": "Auto picks the best free cloud model — no key, no install."},
     {"id": "search", "label": "Try search (Ctrl+K)",
      "detail": "Type hacked, cv, invoice, expense… to jump to any feature."},
     {"id": "chat", "label": "Ask your first question in Chat",
@@ -420,7 +420,7 @@ ONBOARDING = [
     {"id": "safety", "label": "Open Safety + Recovery once",
      "detail": "Know where scam check and hacked-account help live before you need them."},
     {"id": "emergency", "label": "Save an emergency contact",
-     "detail": "Emergency page → your contacts (local only). 999 button never auto-calls."},
+     "detail": "Emergency page → your contacts. 999 button never auto-calls."},
     {"id": "language", "label": "Pick Bangla or English (top-right)",
      "detail": "বাংলা / English toggle and ☀/🌙 dark-light are in the header."},
     {"id": "export", "label": "Know your export",
@@ -429,9 +429,9 @@ ONBOARDING = [
 
 FAQ = [
     {"q": "Why does it reply late / slow?",
-     "a": "Bigger models are slower. Keep llama3.2:3b (fast mode, the default) selected in Chat. First reply loads the model; later ones are faster. Shorter questions help."},
-    {"q": "Is it free? Does my data leave my PC?",
-     "a": "Free and local-first: chat, tools and data stay on this computer. Web research only fetches pages when you ask for research."},
+     "a": "Bigger models are slower and free models can be busy. Keep Auto (the default) selected in Chat — it falls through to the next free model. Shorter questions help."},
+    {"q": "Is it free? Where does my data go?",
+     "a": "Free to start, no card. Your account data is stored in the app database; chat prompts go to the free AI provider that answers. Never paste passwords or codes into chat."},
     {"q": "My Facebook/Gmail/WhatsApp was hacked — help?",
      "a": "Open 🛟 Recovery (or search 'hacked'): official recovery links + checklist for Gmail, Facebook, WhatsApp, Instagram, YouTube. Never share OTP/password with anyone."},
     {"q": "How do I find a feature?",
@@ -456,6 +456,26 @@ def onboarding():
     finally:
         c.close()
     done = {r["key"].rsplit(":", 1)[-1] for r in rows}
+    # Auto-check what is already true for a signed-in user, so Help never
+    # shows 0/8 after account creation + real chat use.
+    done.add("account")
+    try:
+        from backend.providers import provider_status
+        if provider_status().get("usable_now"):
+            done.add("model")
+    except Exception:
+        pass
+    try:
+        c = db()
+        try:
+            n = c.execute("SELECT COUNT(*) FROM conv_messages WHERE user_id=?",
+                          (uid(),)).fetchone()[0]
+            if n:
+                done.add("chat")
+        finally:
+            c.close()
+    except Exception:
+        pass
     return {"steps": ONBOARDING, "done": sorted(done),
             "completed": sum(1 for s in ONBOARDING if s["id"] in done),
             "total": len(ONBOARDING), "badge": BADGE}
@@ -480,8 +500,7 @@ async def onboarding_toggle(request: Request):
 @router.get("/api/v117/help")
 def help_faq():
     return {"faq": FAQ, "badge": BADGE,
-            "note": "Still stuck? Use the feedback form below — it is saved "
-                    "only on this PC, never sent anywhere."}
+            "note": "Still stuck? Use the feedback form below."}
 
 
 @router.post("/api/v117/feedback")
@@ -498,7 +517,7 @@ async def add_feedback(request: Request):
                str(body.get("page", ""))[:60], now()))
     c.commit(); c.close()
     return {"ok": True, "id": fid,
-            "note": "Saved locally on this PC only — not sent anywhere."}
+            "note": "Feedback saved — thank you."}
 
 
 @router.get("/api/v117/feedback")

@@ -38,25 +38,22 @@ def setup_status():
     finally:
         c.close()
     steps = [
-        {"id": "app_running", "label": "AI LIFE RESCUE is running on this PC",
-         "done": True, "detail": f"Version {BADGE}, local only (127.0.0.1)."},
-        {"id": "database", "label": "Your local database is ready",
+        {"id": "app_running", "label": "AI LIFE RESCUE is running",
+         "done": True, "detail": f"Version {BADGE}."},
+        {"id": "database", "label": "Your account database is ready",
          "done": integrity == "ok",
-         "detail": "Stored only on this computer." if integrity == "ok"
+         "detail": "Your account data is ready." if integrity == "ok"
                    else f"Database check: {integrity}"},
-        {"id": "ollama_running", "label": "Ollama (free local AI) is running",
-         "done": bool(o.get("available")),
-         "detail": "Ollama detected." if o.get("available") else
-                   "Install free from https://ollama.com/download, open the Ollama app, then refresh this page."},
-        {"id": "model_installed", "label": f"A local AI model is installed (recommended: {RECOMMENDED_MODEL}, ~{RECOMMENDED_MODEL_GB:.0f} GB)",
-         "done": bool(models),
-         "detail": ("Installed: " + ", ".join(models)) if models else
-                   f"No model yet. Open Ollama, or run in a terminal: ollama pull {RECOMMENDED_MODEL} "
-                   "(one-time ~2 GB download; setup-and-run.bat also offers this)."},
+        {"id": "ollama_running", "label": "AI model route is ready (free cloud, no key)",
+         "done": bool(o.get("available")) or bool(pr.get("usable_now")),
+         "detail": "Free cloud AI is connected — nothing to install." if pr.get("usable_now") else ("Ollama detected." if o.get("available") else "Free cloud models are busy/unreachable right now — retry in a minute.")},
+        {"id": "model_installed", "label": "A free AI model is available",
+         "done": bool(models) or bool(pr.get("usable_now")),
+         "detail": ("Free cloud model: " + str(pr.get("model") or "auto")) if pr.get("usable_now") else (("Installed: " + ", ".join(models)) if models else "No model reachable right now — free cloud models retry automatically.")},
         {"id": "real_ai", "label": "Real AI answers are available",
          "done": bool(models) or bool(pr.get("usable_now")),
          "detail": "Chat will use a real model." if (models or pr.get("usable_now")) else
-                   "Until a model is installed, chat replies are honest fallback — not real AI."},
+                   "Until a model is reachable, chat replies are honest fallback — not real AI."},
     ]
     return {
         "version": VERSION, "badge": BADGE,
