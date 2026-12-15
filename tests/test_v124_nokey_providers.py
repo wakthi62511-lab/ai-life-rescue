@@ -20,33 +20,33 @@ def _mock(text):
 def test_nokey_usable_without_any_key(monkeypatch):
     _clear(monkeypatch)
     st = providers.provider_status()
-    assert st["usable_now"] and st["provider"] == "pollinations"
+    assert st["usable_now"] and st["provider"] == "kilo"
     assert not st["key_set"] and "no key" in st["note"]
-    assert "100" in st["note"]
+    assert "Kilo" in st["note"]
     avail = [m for m in st["available_models"] if m["available"]]
-    assert {m["provider"] for m in avail} == {"auto", "pollinations", "ovh"}
+    assert {m["provider"] for m in avail} == {"auto", "kilo", "pollinations", "ovh"}
 
 def test_pollinations_call_no_auth_header(monkeypatch):
     _clear(monkeypatch)
     with patch("backend.providers.requests.post", return_value=_mock("Real reply")) as post:
         assert providers.generate("hi") == "Real reply"
-        assert post.call_args[0][0] == "https://text.pollinations.ai/openai"
+        assert post.call_args[0][0] == "https://api.kilo.ai/api/gateway/chat/completions"
         assert "Authorization" not in post.call_args[1]["headers"]
-        assert post.call_args[1]["json"]["model"] == "openai-fast"
+        assert post.call_args[1]["json"]["model"] == "nvidia/nemotron-3.5-lightning:free"
 
-def test_limit_message_is_error_falls_to_ovh(monkeypatch):
+def test_limit_message_is_error_falls_to_next_model(monkeypatch):
     _clear(monkeypatch)
     limit = _mock("Free limit reached: 100 replies a day per IP. get unlimited replies")
     with patch("backend.providers.requests.post",
-               side_effect=[limit, _mock("OVH reply")]) as post:
-        assert providers.generate("hi") == "OVH reply"
-        assert "ovh.net" in post.call_args_list[1][0][0]
+               side_effect=[limit, _mock("Next reply")]) as post:
+        assert providers.generate("hi") == "Next reply"
+        assert "kilo.ai" in post.call_args_list[1][0][0]
         assert "Authorization" not in post.call_args_list[1][1]["headers"]
 
 def test_both_limited_raises_not_fake(monkeypatch):
     _clear(monkeypatch)
     limit = _mock("Free limit reached: 100 replies a day per IP")
-    with patch("backend.providers.requests.post", side_effect=[limit, limit]):
+    with patch("backend.providers.requests.post", side_effect=[limit]*20):
         try:
             providers.generate("hi"); assert False
         except RuntimeError as e:

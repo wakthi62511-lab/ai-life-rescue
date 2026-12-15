@@ -25,7 +25,7 @@ def test_masked_openrouter_key_default_is_pollinations(monkeypatch):
     _clear(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-ea0••••••••2dfb")
     st = providers.provider_status()
-    assert st["provider"] == "pollinations" and st["usable_now"]
+    assert st["provider"] == "kilo" and st["usable_now"]
     assert st["default_model"] == "auto"
     assert st["available_models"][0]["id"] == "auto"
     assert st["available_models"][0]["available"]
@@ -35,17 +35,17 @@ def test_masked_openrouter_key_default_is_pollinations(monkeypatch):
 def test_selected_openrouter_fails_falls_to_pollinations(monkeypatch):
     _clear(monkeypatch); monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-valid-looking")
     with patch("backend.providers.requests.post",
-               side_effect=[_fail(), _mock("Pollinations reply")]) as post:
-        assert providers.generate("hi", model="openrouter:meta-llama/llama-3.3-70b-instruct:free") == "Pollinations reply"
+               side_effect=[_fail(), _mock("Kilo reply")]) as post:
+        assert providers.generate("hi", model="openrouter:meta-llama/llama-3.3-70b-instruct:free") == "Kilo reply"
         assert "openrouter.ai" in post.call_args_list[0][0][0]
-        assert "pollinations" in post.call_args_list[1][0][0]
+        assert "kilo.ai" in post.call_args_list[1][0][0]
 
 def test_selected_masked_not_tried_pollinations_answers(monkeypatch):
     _clear(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-••••")
     with patch("backend.providers.requests.post", return_value=_mock("Free reply")) as post:
         assert providers.generate("hi", model="openrouter:x:free") == "Free reply"
-        assert "pollinations" in post.call_args[0][0]
+        assert "kilo.ai" in post.call_args[0][0]
 
 def test_auto_and_stream_fallthrough(monkeypatch):
     _clear(monkeypatch); monkeypatch.setenv("GROQ_API_KEY", "gsk-valid")
