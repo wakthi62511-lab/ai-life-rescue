@@ -347,3 +347,30 @@ input[type="checkbox"],input[type="radio"]{width:20px;height:20px;min-height:0;f
 label:has(>input[type="checkbox"]){display:flex;align-items:flex-start;gap:2px}
 button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:820px){.chatLayout{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== Free voice chat panel ===== */
+.voicePanel{display:flex;gap:14px;align-items:flex-start;margin:12px 0;padding:14px;border:1px solid #06d6f240;border-radius:16px;background:var(--glass,#ffffff10)}
+.voiceOrb{flex:0 0 auto;width:64px;height:64px;border-radius:50%;border:2px solid #06d6f266;background:linear-gradient(145deg,#7c3aed,#06b6d4);color:#fff;font-size:28px;cursor:pointer;box-shadow:0 6px 22px #06b6d444;transition:transform .15s}
+.voiceOrb:hover{transform:scale(1.05)}
+.voiceOrb[data-state="listening"]{animation:voicePulse 1.2s ease-in-out infinite;background:linear-gradient(145deg,#dc2626,#f97316)}
+.voiceOrb[data-state="speaking"]{animation:voicePulse 1.8s ease-in-out infinite;background:linear-gradient(145deg,#059669,#06b6d4)}
+.voiceOrb[data-state="thinking"]{opacity:.75}
+@keyframes voicePulse{0%,100%{box-shadow:0 0 0 0 #06b6d455}50%{box-shadow:0 0 0 14px #06b6d400}}
+.voiceMain{flex:1;min-width:0}
+.voiceHead{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.voiceStatus{font-size:13px;opacity:.9}
+.voiceStatus[data-state="listening"]{color:#f87171;font-weight:600}
+.voiceStatus[data-state="speaking"]{color:#34d399;font-weight:600}
+.voiceLive{min-height:22px;margin:6px 0;font-size:15px;word-break:break-word}
+.voiceControls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.voiceControls select{width:auto;margin:0}
+@media(max-width:640px){.voicePanel{padding:10px;gap:10px}.voiceOrb{width:54px;height:54px;font-size:24px}}
+
+/* ===== v12.13 fault fixes: elapsed feedback + readable output ===== */
+.busyLine{margin:10px 0;line-height:1.5}
+.mdOut{white-space:normal;overflow-wrap:anywhere;line-height:1.55}
+.readDl{display:grid;grid-template-columns:minmax(110px,220px) 1fr;gap:6px 14px;margin:10px 0}
+.readDl dt{font-weight:700;text-transform:capitalize;overflow-wrap:anywhere}
+.readDl dd{margin:0;overflow-wrap:anywhere}
+.readList{margin:8px 0;padding-left:20px;line-height:1.6;overflow-wrap:anywhere}
+@media(max-width:640px){.readDl{grid-template-columns:1fr}.readDl dt{margin-top:6px}}
