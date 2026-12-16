@@ -21,6 +21,7 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 router = APIRouter(tags=["phase2"])
 from backend.hardening import uid as _uid, safe_get, safe_request, validate_public_url, safe_user_path, require_admin, audit, detect_crisis
 from backend.identity import identity_answer, with_identity
+from backend.websearch import html_to_text_and_links
 
 def db():
     c = sqlite3.connect(DB_PATH, timeout=30); c.row_factory = sqlite3.Row
@@ -149,12 +150,10 @@ def browser_status():
 
 def _extract_requests(url):
     r = safe_get(url, timeout=20, headers={"User-Agent": "AI-Life-Rescue/0.2"})
-    links = [{"href": h, "text": re.sub(r"<[^>]+>", "", t).strip()[:120]}
-             for h, t in re.findall(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', r.text, re.S | re.I)][:50]
-    title = (re.search(r"<title[^>]*>(.*?)</title>", r.text, re.S | re.I) or [None, ""])[1].strip()
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))[:12000]
+    got = html_to_text_and_links(r.text, base_url=url, limit=12000)
     return {"engine": "requests-fallback", "url": url, "status": r.status_code,
-            "title": htmlmod.unescape(title), "text": text, "links": links, "screenshot": None}
+            "title": got["title"], "text": got["text"], "links": got["links"],
+            "screenshot": None}
 
 @router.post("/api/browser/extract")
 def browser_extract(b: BrowserIn):
@@ -533,8 +532,11 @@ def builder_preview(path: str):
     f = safe(path)
     if not f.is_file(): raise HTTPException(404, "site not found")
     # Sandboxed preview: generated HTML cannot run scripts in app origin.
+    # frame-ancestors 'self' + SAMEORIGIN: the Builder page embeds this
+    # preview in a same-origin iframe; every other response stays DENY.
     return FileResponse(f, media_type="text/html", headers={
-        "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:",
+        "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'self'",
+        "X-Frame-Options": "SAMEORIGIN",
         "X-Content-Type-Options": "nosniff"})
 @router.get("/api/builder/sites")
 def list_sites():
@@ -775,8 +777,10 @@ def rescue_fetch(b: RescueIn):
             r = safe_get(b.url, timeout=15, headers={"User-Agent": agents[i % len(agents)]})
             attempts.append({"attempt": i+1, "status": r.status_code})
             if r.ok:
-                text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))[:8000]
+                got = html_to_text_and_links(r.text, base_url=b.url, limit=8000)
+                text = got["text"]
                 return {"ok": True, "attempts": attempts, "text": text,
+                        "title": got["title"], "links": got["links"],
                         "verification": advanced_verify(text, "text")}
         except Exception as e:
             attempts.append({"attempt": i+1, "error": str(e)[:200]})
@@ -857,7 +861,8 @@ def skills_install(b: InstallIn):
         added.append(s["name"])
     c.commit(); c.close(); log("skills_installed", ",".join(added))
     return {"ok": True, "added": added, "already_had": skipped,
-            "total_ready": len(READY_SKILLS)}
+            "total_ready": len(READY_SKILLS),
+            "installed_total": len(added) + len(skipped)}
 
 class SkillRunIn(BaseModel): input: str = ""
 @router.post("/api/v128/skills/{sid}/run")
@@ -940,7 +945,7 @@ def smart_build(b: SmartBuildIn):
 @router.get("/api/v128/features")
 def v128_features():
     return {"version": "12.8", "payments_activated": False,
-            "features": ["Ready skills catalog (12) one-click install",
+            "features": [f"Ready skills catalog ({len(READY_SKILLS)}) one-click install",
                          "Smart Builder: name+description -> complete SEO site",
                          "Builder validation + unique slugs (no silent overwrite)",
                          "Generated app code safe for quotes in app name"]}

@@ -18,7 +18,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
-from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse
 
 import requests
 
@@ -34,6 +34,44 @@ def _now():
 def _clean(text, limit=600):
     text = htmlmod.unescape(re.sub(r"<[^>]+>", " ", text or ""))
     return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def html_to_text_and_links(html_text, base_url="", limit=12000):
+    """Readable text + links from raw HTML (Browser/Research fetch).
+
+    Style/script/head/noscript/svg/template contents are removed BEFORE
+    tag-stripping, so raw CSS/JS never leaks into the extracted text.
+    Links are entity-unescaped, resolved against base_url, de-duplicated,
+    and only http(s) targets are kept (no javascript:/data:/mailto:)."""
+    raw = html_text or ""
+    m = re.search(r"<title[^>]*>(.*?)</title>", raw, re.S | re.I)
+    title = _clean(m.group(1), 200) if m else ""
+    links, seen = [], set()
+    for attrs, inner in re.findall(r"<a\b([^>]*)>(.*?)</a\s*>", raw, re.S | re.I):
+        hm = re.search(r"""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""",
+                       attrs, re.I)
+        if not hm:
+            continue
+        href = htmlmod.unescape(next(g for g in hm.groups() if g is not None)).strip()
+        if not href or href.startswith("#"):
+            continue
+        absolute = urljoin(base_url or "", href)
+        if urlparse(absolute).scheme not in ("http", "https"):
+            continue
+        if absolute in seen:
+            continue
+        seen.add(absolute)
+        links.append({"href": absolute, "text": _clean(inner, 120) or absolute})
+        if len(links) >= 50:
+            break
+    body = re.sub(r"<!--.*?-->", " ", raw, flags=re.S)
+    body = re.sub(r"(?is)<(script|style|noscript|svg|template|head|iframe|object)"
+                  r"\b[^>]*>.*?</\1\s*>", " ", body)
+    # unclosed script/style: drop everything from the opening tag on
+    body = re.sub(r"(?is)<(script|style)\b[^>]*>.*$", " ", body)
+    body = re.sub(r"(?i)<\s*(br|/p|/div|/li|/h[1-6]|/tr|/section|/article)\b[^>]*>",
+                  " ", body)
+    return {"title": title, "text": _clean(body, limit), "links": links}
 
 
 TRACKING = {"utm_source","utm_medium","utm_campaign","utm_term","utm_content","fbclid","gclid","mc_cid","mc_eid","ref","source"}

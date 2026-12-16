@@ -364,8 +364,11 @@ def delete_contact(cid: str, request: Request, confirm: bool = False):
     from backend.hardening import uid as _uid
     if not confirm:
         raise HTTPException(400, "Sensitive action: pass ?confirm=true")
-    c = db(); c.execute("DELETE FROM emergency_contacts WHERE id=? AND user_id=?", (cid, _uid())); c.commit(); c.close()
-    return {"ok": True}
+    c = db(); cur = c.execute("DELETE FROM emergency_contacts WHERE id=? AND user_id=?", (cid, _uid()))
+    deleted = cur.rowcount; c.commit(); c.close()
+    if not deleted:
+        raise HTTPException(404, "Contact not found — it may already be deleted. Refresh the Emergency page.")
+    return {"ok": True, "deleted": deleted}
 
 # ---------- Auto-backup + restore drill ----------
 def _backup_dir() -> Path:

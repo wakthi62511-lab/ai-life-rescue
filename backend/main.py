@@ -143,14 +143,18 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         else:
             set_current_user(session_user(request))
             resp = await call_next(request)
+        # Only the Builder preview may be framed, and only same-origin
+        # (the Builder page embeds it); everything else stays DENY/none.
+        _frame_self = path == "/api/builder/preview"
         resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["X-Frame-Options"] = "SAMEORIGIN" if _frame_self else "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
         resp.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; script-src 'self'; object-src 'none'; "
             "style-src 'self'; form-action 'self'; img-src 'self' data: blob:; "
-            "media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"))
+            "media-src 'self' blob:; connect-src 'self'; frame-ancestors "
+            + ("'self'" if _frame_self else "'none'") + "; base-uri 'self'"))
         resp.headers["X-Request-Id"] = request.state.request_id
         if getattr(request.state, "https", False):
             resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -657,8 +661,10 @@ def save_research(body: ResearchIn):
 def fetch_url(url: str):
     try:
         r = safe_get(url, timeout=15, headers={"User-Agent": "AI-Life-Rescue/0.1"})
-        text = re.sub(r"<[^>]+>", " ", r.text); text = re.sub(r"\s+", " ", text)[:8000]
-        return {"url": url, "status": r.status_code, "text": text}
+        from backend.websearch import html_to_text_and_links
+        got = html_to_text_and_links(r.text, base_url=url, limit=8000)
+        return {"url": url, "status": r.status_code, "title": got["title"],
+                "text": got["text"], "links": got["links"]}
     except Exception as e:
         return JSONResponse({"url": url, "error": str(e)[:300], "rescue": "Check connection/URL and retry."}, status_code=502)
 
