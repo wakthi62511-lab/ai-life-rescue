@@ -8,7 +8,7 @@
    each result labelled, failures shown per model.
 3. OCR / image-to-text: OVH Qwen2.5-VL anonymous -> Pollinations
    vision -> local tesseract if installed -> honest 503.
-4. Translator Bangla<->English via free provider chain; honest
+4. Translator Bangla/Hindi/Urdu<->English via free provider chain; honest
    503 when no provider answers (no fake translation).
 5. Automation templates one-click: daily summary, email draft,
    social post pack — AI via free chain, labelled template
@@ -157,6 +157,9 @@ async def ocr(request: Request, file: UploadFile = File(...)):
 
 # ------------------------------------------------ 4. Translator
 BN_RE = re.compile(r"[\u0980-\u09FF]")
+HI_RE = re.compile(r"[\u0900-\u097F]")   # Devanagari (Hindi)
+UR_RE = re.compile(r"[\u0600-\u06FF]")   # Arabic script (Urdu)
+LANG_NAMES = {"bn": "Bangla", "en": "English", "hi": "Hindi", "ur": "Urdu"}
 
 @router.post("/api/v127/translate")
 def translate(body: Msg, request: Request):
@@ -164,11 +167,22 @@ def translate(body: Msg, request: Request):
     text = body.message.strip()
     if not text:
         raise HTTPException(400, "Text required")
-    direction = body.direction
-    if direction not in ("bn-en", "en-bn"):
-        direction = "bn-en" if BN_RE.search(text) else "en-bn"
-    src, dst = ("Bangla", "English") if direction == "bn-en" else ("English", "Bangla")
-    ans = _ai(f"Translate this {src} text to natural {dst}. Reply with the translation only, no explanation:\n\n{text[:4000]}")
+    direction = (body.direction or "auto").lower()
+    parts = direction.split("-")
+    if len(parts) != 2 or parts[0] not in LANG_NAMES or parts[1] not in LANG_NAMES or parts[0] == parts[1]:
+        if BN_RE.search(text):
+            direction = "bn-en"
+        elif HI_RE.search(text):
+            direction = "hi-en"
+        elif UR_RE.search(text):
+            direction = "ur-en"
+        else:
+            direction = "en-bn"
+        parts = direction.split("-")
+    src, dst = LANG_NAMES[parts[0]], LANG_NAMES[parts[1]]
+    script = {"Hindi": " in Devanagari script", "Urdu": " in Urdu (Nastaliq) script",
+              "Bangla": " in Bengali script"}.get(dst, "")
+    ans = _ai(f"Translate this {src} text to natural {dst}{script}. Reply with the translation only, no explanation:\n\n{text[:4000]}")
     if not ans:
         raise HTTPException(503, "Translator busy — free providers limited. Try again in a minute.")
     return {"translation": ans, "direction": direction, "real_ai": True}
@@ -207,6 +221,6 @@ def features(request: Request):
     _user(request)
     return {"version": "12.7.0", "payments_activated": False,
             "features": ["web-search-chat", "multi-model-compare", "ocr",
-                         "translator-bn-en", "automation-templates"],
+                         "translator-bn-en", "translator-hi-ur", "automation-templates"],
             "ocr_local_tesseract": bool(shutil.which("tesseract")),
             "note": "All free, no key, best-effort rate limits. Honest errors, no fake output."}

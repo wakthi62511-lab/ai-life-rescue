@@ -430,10 +430,10 @@ class LangIn(BaseModel): language: str
 def get_lang():
     c = db(); r = c.execute("SELECT value FROM user_prefs WHERE user_id=? AND key='language'",
                             (uid(),)).fetchone(); c.close()
-    return {"language": r["value"] if r else "en", "supported": ["en", "bn"]}
+    return {"language": r["value"] if r else "en", "supported": ["en", "bn", "hi", "ur"]}
 @router.post("/api/prefs/language")
 def set_lang(b: LangIn):
-    if b.language not in ("en", "bn"): raise HTTPException(400, "language en|bn")
+    if b.language not in ("en", "bn", "hi", "ur"): raise HTTPException(400, "language en|bn|hi|ur")
     c = db(); c.execute("INSERT INTO user_prefs VALUES(?,'language',?) "
         "ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value", (uid(), b.language))
     c.commit(); c.close(); return {"ok": True, "language": b.language}
