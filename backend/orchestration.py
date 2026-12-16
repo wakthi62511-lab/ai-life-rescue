@@ -27,6 +27,10 @@ def now(): return datetime.now(timezone.utc).isoformat()
 
 def detect_language(text):
     bn = len(re.findall(r"[\u0980-\u09FF]", text or ""))
+    hi = len(re.findall(r"[\u0900-\u097F]", text or ""))
+    ur = len(re.findall(r"[\u0600-\u06FF]", text or ""))
+    if ur >= 2 and ur >= hi and ur >= bn: return "ur"
+    if hi >= 2 and hi >= bn: return "hi"
     words = re.findall(r"[a-z']+", (text or "").lower())
     banglish = sum(1 for w in words if w in BANGLISH)
     if bn and words: return "mixed-bn-en"

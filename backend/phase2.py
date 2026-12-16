@@ -859,6 +859,42 @@ def skills_install(b: InstallIn):
     return {"ok": True, "added": added, "already_had": skipped,
             "total_ready": len(READY_SKILLS)}
 
+class SkillRunIn(BaseModel): input: str = ""
+@router.post("/api/v128/skills/{sid}/run")
+def skill_run_with_input(sid: str, b: SkillRunIn):
+    """Run an ACTIVE skill on the user's own input (the old /api/skills run
+    took no input and the UI only showed an alert, so users saw nothing).
+    Free provider chain; honest offline plan if busy. Steps are instructions,
+    never shell."""
+    ensure_init(); c = db()
+    s = c.execute("SELECT * FROM skills WHERE id=? AND user_id=?", (sid, _uid())).fetchone(); c.close()
+    if not s: raise HTTPException(404, "skill not found")
+    if s["status"] != "active": raise HTTPException(400, "skill not active — Test + activate first")
+    user_input = (b.input or "").strip()[:4000]
+    if not user_input:
+        raise HTTPException(400, "Write your input first, then Run skill (e.g. the text to translate, your business name, the customer message).")
+    prompt = with_identity(
+        f"Run this skill. Name: {s['name']}\nDescription: {s['description']}\n"
+        f"Steps:\n{s['steps']}\n\nUser input:\n{user_input}\n"
+        "Produce the result following the steps. Reply in the same language "
+        "and script as the user input unless the skill says otherwise.",
+        role="skill")
+    output, mode = "", ""
+    try:
+        from backend.providers import generate as provider_generate, provider_status
+        if provider_status()["usable_now"]:
+            output = provider_generate(prompt) or ""
+            if output: mode = "free-cloud-ai"
+    except Exception:
+        output = ""
+    if not output:
+        output = ("Offline skill plan (free AI busy — result NOT fabricated). "
+                  "Follow these steps with your input:\n" + (s["steps"] or ""))
+        mode = "rescue-offline-plan"
+    log("skill_run", f"{sid} {mode}")
+    return {"status": "completed", "mode": mode, "output": output,
+            "skill": s["name"], "input_used": user_input[:200]}
+
 SMART_TEMPLATES = {
  "business": {"hero":"{name} — trusted local service","features":"Fast response\nFair, clear pricing\nFriendly support\nQuality work, every time","cta":"Get in touch today"},
  "cleaning": {"hero":"Spotless homes, zero stress","features":"Deep clean\nRegular clean\nMove-out clean\nEco-friendly products","cta":"Book your clean"},

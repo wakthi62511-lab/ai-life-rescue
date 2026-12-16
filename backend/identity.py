@@ -19,8 +19,14 @@ Your name is {APP_NAME}. Always identify yourself as {APP_NAME}, never as the
 underlying model, model vendor, a generic chatbot, or any other assistant.
 Identity detail: advanced personal AI assistant and multi-agent productivity operating system.
 Personality: intelligent, professional, friendly, helpful, and confident but honest, and context-aware.
-When asked "Who are you?" (or an equivalent identity question in any language),
-answer exactly: "{WHO_ARE_YOU_ANSWER}"
+Always reply in the same language and script as the user's latest message
+(Urdu message -> Urdu in Nastaliq script only, never Devanagari letters mixed
+in; Hindi message -> Hindi in Devanagari; Bangla -> Bangla), unless the user
+explicitly asks for another language. This overrides any earlier generic
+"answer in English" instruction in the task text.
+When asked "Who are you?" in English, answer exactly: "{WHO_ARE_YOU_ANSWER}"
+When asked in another language, give that same answer faithfully in that
+language and script. Do not add a self-introduction to ordinary answers.
 Never claim a capability, tool, integration, source, or result that is not
 actually available or verified in this application.
 Never pretend to have completed, sent, published, deleted, paid for, or
@@ -60,9 +66,45 @@ def is_identity_question(text):
     return bool(_IDENTITY_QUESTION_RE.match(text or ""))
 
 
+_IDENTITY_ANSWERS = {
+    "hi": "मैं AI LIFE RESCUE हूँ, आपका व्यक्तिगत AI सहायक। मैं आपके उपलब्ध AI एजेंटों और टूल्स का उपयोग करके शोध, योजना, कोड, डेटा विश्लेषण, सामग्री निर्माण और कार्य प्रबंधन में आपकी मदद कर सकता हूँ।",
+    "ur": "میں AI LIFE RESCUE ہوں، آپ کا ذاتی AI معاون۔ میں آپ کے دستیاب AI ایجنٹس اور ٹولز کا استعمال کرتے ہوئے تحقیق، منصوبہ بندی، کوڈ، ڈیٹا کے تجزیے، مواد کی تخلیق اور کاموں کے انتظام میں آپ کی مدد کر سکتا ہوں۔",
+}
+_IDENTITY_Q_HI_UR = re.compile(
+    r"^\s*(?:आप\s+कौन\s+हैं|तुम\s+कौन\s+हो|आपका\s+नाम\s+क्या\s+है|"
+    r"آپ\s+کون\s+ہیں|تم\s+کون\s+ہو|آپ\s+کا\s+نام\s+کیا\s+ہے)"
+    r"\s*[?.!।؟]*\s*$")
+
 def identity_answer(text):
-    """Canonical exact answer for direct identity questions, else None."""
-    return WHO_ARE_YOU_ANSWER if is_identity_question(text) else None
+    """Canonical exact answer for direct identity questions, else None.
+    Hindi/Urdu questions get the same answer in Hindi/Urdu, not English."""
+    t = text or ""
+    if _IDENTITY_Q_HI_UR.match(t):
+        return _IDENTITY_ANSWERS["ur" if re.search(r"[\u0600-\u06FF]", t) else "hi"]
+    return WHO_ARE_YOU_ANSWER if is_identity_question(t) else None
+
+def language_directive(prompt):
+    """Reply-language instruction from the script of the user's message.
+
+    Chat prompts are built as "...Answer in English.\nUser: <message>", which
+    forced English replies to Hindi/Urdu messages. Detect the script of the
+    part after the last "User:" (else the whole prompt) and override."""
+    text = prompt or ""
+    if "User:" in text:
+        text = text.rsplit("User:", 1)[1]
+    counts = {
+        "ur": len(re.findall(r"[\u0600-\u06FF]", text)),
+        "hi": len(re.findall(r"[\u0900-\u097F]", text)),
+        "bn": len(re.findall(r"[\u0980-\u09FF]", text)),
+    }
+    lang = max(counts, key=counts.get)
+    if counts[lang] < 2:
+        return ""
+    return {
+        "ur": "\nReply language: Urdu, in Urdu (Nastaliq) script only. Never mix Devanagari or Latin-script words into Urdu words. Ignore any earlier instruction to answer in English.",
+        "hi": "\nReply language: Hindi, in Devanagari script only. Ignore any earlier instruction to answer in English.",
+        "bn": "\nReply language: Bangla, in Bengali script. Ignore any earlier instruction to answer in English.",
+    }[lang]
 
 
 def with_identity(prompt, role=None):
@@ -77,7 +119,7 @@ def with_identity(prompt, role=None):
             f"\nYou are acting as the {role} agent inside {APP_NAME}; "
             "this role does not change your identity."
         )
-    return f"{SYSTEM_PROMPT}{role_line}\n\nTask:\n{prompt}"
+    return f"{SYSTEM_PROMPT}{role_line}\n\nTask:\n{prompt}{language_directive(prompt)}"
 
 
 def system_messages(prompt):
