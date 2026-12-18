@@ -38,6 +38,18 @@ def detect_language(text):
     if banglish >= 2: return "banglish"
     return "en"
 
+LIVE_SEARCH_RE = re.compile(
+    r"(\b(latest|today|tonight|current|currently|now|news|headline|breaking|"
+    r"weather|price|rate|score|result|election|stock|exchange rate|"
+    r"who won|what happened|update|recent)\b|"
+    r"আজ|আজকে|এখন|খবর|সর্বশেষ|বর্তমান|আবহাওয়া|দাম|"
+    r"aaj|ajke|ekhon|khobor|shesh khobor|latest khobor)", re.I)
+def needs_live_search(text):
+    """Fresh-fact questions must search before the model answers.
+    Without this, chat said 'I have no live web-search tool' (18 Dec 2026)
+    even though Research search existed on a separate screen."""
+    return bool(LIVE_SEARCH_RE.search(text or ""))
+
 def classify_intent(text):
     t = (text or "").lower()
     if re.search(r"\b(send|email|publish|post it|pay|spend|delete|remove all|transfer)\b|পাঠাও|মুছে ফেল|টাকা পাঠা", t):
@@ -45,7 +57,7 @@ def classify_intent(text):
     if re.search(r"(remember|মনে রাখ|mone rakho|note that)", t): return "memory_store"
     if re.search(r"(forget|bhule jao|ভুলে যাও)", t): return "memory_forget"
     if re.search(r"(what do you remember|my preference|আমার পছন্দ|mone ache|কি মনে আছে)", t): return "memory_retrieval"
-    if re.search(r"(research|find customers|find clients|market|competitor|খুঁজ|khujo|গবেষণা)", t): return "research"
+    if needs_live_search(t) or re.search(r"(research|find customers|find clients|market|competitor|খুঁজ|khujo|গবেষণা)", t): return "research"
     if re.search(r"(analy[sz]e|csv|pdf|document|file|ফাইল|নথি)", t): return "file_analysis"
     if re.search(r"(create (a )?task|add task|কাজ তৈরি|task banao|todo)", t): return "task_creation"
     if re.search(r"(plan|steps|how (do|can) i|কীভাবে|kivabe|পরিকল্পনা|strategy)", t): return "planning"
