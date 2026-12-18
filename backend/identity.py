@@ -128,3 +128,89 @@ def system_messages(prompt):
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
     ]
+
+# ---------- Script purity guard (Urdu stray-fragment / Roman Urdu fix) ----------
+# Prompt-only script instructions are unreliable on free models: live Urdu
+# replies leaked Latin fragments ("Hain") and Devanagari inside Urdu words,
+# and the Hindi-Urdu skill returned Roman Urdu for "Translate to Urdu: ...".
+# Deterministic check + one correction retry + final foreign-token strip.
+_SCRIPT_RANGES = {"ur": r"\u0600-\u06FF", "hi": r"\u0900-\u097F",
+                  "bn": r"\u0980-\u09FF"}
+# Latin that is legitimately kept inside Urdu/Hindi/Bangla text.
+_ALLOWED_LATIN = {"AI", "LIFE", "RESCUE", "OK", "URL", "OTP", "PIN", "ID"}
+_EXPLICIT_TARGET = [
+    ("ur", re.compile(r"\b(?:to|in|into)\s+urdu\b|urdu\s+(?:mein|main|script)|"
+                      r"اردو\s+میں|اردو\s+ترجمہ", re.I)),
+    ("hi", re.compile(r"\b(?:to|in|into)\s+hindi\b|hindi\s+(?:mein|main|script)|"
+                      r"हिंदी\s+में|हिन्दी\s+में", re.I)),
+    ("bn", re.compile(r"\b(?:to|in|into)\s+bangla\b|বাংলায়|বাংলা\s+অনুবাদ", re.I)),
+]
+
+def desired_script(text):
+    """Target script lang for a user message/input, else None.
+    Explicit request wins ("Translate to Urdu: ..." in English -> ur);
+    otherwise the dominant non-Latin script of the message itself."""
+    t = text or ""
+    for lang, rx in _EXPLICIT_TARGET:
+        if rx.search(t):
+            return lang
+    counts = {k: len(re.findall(f"[{v}]", t)) for k, v in _SCRIPT_RANGES.items()}
+    lang = max(counts, key=counts.get)
+    return lang if counts[lang] >= 2 else None
+
+def script_violations(output, lang):
+    """Foreign-script fragments in output that should be pure `lang`."""
+    if not output or lang not in _SCRIPT_RANGES:
+        return []
+    bad = []
+    for other, rng in _SCRIPT_RANGES.items():
+        if other != lang:
+            bad += re.findall(rf"[^\s]*[{rng}][^\s]*", output)
+    for tok in re.findall(r"[A-Za-z][A-Za-z'’-]*", output):
+        if tok.upper() not in _ALLOWED_LATIN:
+            bad.append(tok)
+    return bad
+
+def _strip_foreign(output, lang):
+    """Last resort: drop tokens carrying a foreign script / stray Latin
+    fragment, keep target-script words, numbers and allowed Latin."""
+    keep = []
+    for tok in re.split(r"(\s+)", output or ""):
+        if not tok.strip():
+            keep.append(tok); continue
+        core = tok.strip(".,;:!?()[]{}\"'।؟")
+        if core.upper() in _ALLOWED_LATIN or not re.search(r"[A-Za-z\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]", tok):
+            keep.append(tok); continue
+        if script_violations(tok, lang):
+            # salvage the target-script part of a mixed token, if any
+            salvaged = "".join(re.findall(f"[{_SCRIPT_RANGES[lang]}]+", tok))
+            if salvaged:
+                keep.append(salvaged)
+            continue
+        keep.append(tok)
+    return re.sub(r"[ \t]{2,}", " ", "".join(keep)).strip(" ,;")
+
+def enforce_script(output, lang, regenerate=None):
+    """Return output in pure `lang` script. One correction retry via
+    regenerate(correction_prompt) when violations exist; deterministic
+    strip if the retry still leaks. No-op when lang/output is clean."""
+    if not output or not lang or not script_violations(output, lang):
+        return output
+    names = {"ur": "Urdu (Nastaliq) script only — no Latin/Roman words, "
+                   "no Devanagari letters",
+             "hi": "Hindi in Devanagari script only — no Latin/Roman words",
+             "bn": "Bangla in Bengali script only — no Latin/Roman words"}
+    if regenerate:
+        try:
+            fixed = regenerate(
+                "Rewrite the following text in " + names[lang] + ". "
+                "Keep the exact meaning, names and numbers. Output the "
+                "rewritten text only, nothing else:\n\n" + output[:4000])
+        except Exception:
+            fixed = None
+        if fixed and fixed.strip():
+            output = fixed.strip()
+            if not script_violations(output, lang):
+                return output
+    return _strip_foreign(output, lang) or output
+

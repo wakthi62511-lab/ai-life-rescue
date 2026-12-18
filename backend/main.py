@@ -30,11 +30,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from backend.p0 import (API_LIMIT, API_WINDOW, rate_limited, session_user)
 from backend.hardening import set_current_user, uid as _uid, detect_crisis, safe_get, safe_user_path, user_language, audit
 from backend.providers import generate as provider_generate, provider_status
-from backend.identity import identity_answer, with_identity
+from backend.identity import desired_script, enforce_script, identity_answer, with_identity
 
 PUBLIC_API = {"/api/health", "/api/health/live", "/api/health/ready", "/api/auth/status",
               "/api/auth/register", "/api/auth/login", "/api/auth/password-reset",
-              "/api/emergency/resources", "/api/v120/plans",
+              "/api/emergency/resources", "/api/v120/plans", 
               "/api/auth/oauth/status"}
 CSRF_EXEMPT = {"/api/auth/register", "/api/auth/login", "/api/auth/password-reset"}
 
@@ -375,6 +375,11 @@ def chat(body: ChatIn):
     except Exception as e:
         preply = None; log("provider_error", str(e)[:200])
     if preply:
+        _lang = desired_script(body.message)
+        if _lang:
+            preply = enforce_script(
+                preply, _lang,
+                regenerate=lambda cp: provider_generate(with_identity(cp), model=body.model))
         c = db(); c.execute("INSERT INTO chat(role,content,created,user_id) VALUES('assistant',?,?,?)", (preply, now(), _uid())); c.commit(); c.close()
         st = provider_status(); log("chat", f"provider:{st['model']}")
         return {"reply": preply, "mode": f"provider:{st['provider']}:{st['model']}",
@@ -391,6 +396,10 @@ def chat(body: ChatIn):
     else:
         try:
             reply = ollama_generate(prompt, model=model); mode = f"ollama:{model}"
+            _lang = desired_script(body.message)
+            if _lang:
+                reply = enforce_script(reply, _lang,
+                    regenerate=lambda cp: ollama_generate(with_identity(cp), model=model))
         except OllamaError as e:
             reply = friendly_error(e, lang); mode = f"rescue:{e.kind}"
     c = db(); c.execute("INSERT INTO chat(role,content,created,user_id) VALUES('assistant',?,?,?)", (reply, now(), _uid())); c.commit(); c.close()

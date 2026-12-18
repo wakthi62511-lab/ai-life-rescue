@@ -22,6 +22,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
 from backend.p0 import session_user
+from backend.identity import enforce_script
 from backend.providers import generate as provider_generate
 from backend.websearch import search_web
 
@@ -185,6 +186,8 @@ def translate(body: Msg, request: Request):
     ans = _ai(f"Translate this {src} text to natural {dst}{script}. Reply with the translation only, no explanation:\n\n{text[:4000]}")
     if not ans:
         raise HTTPException(503, "Translator busy — free providers limited. Try again in a minute.")
+    if parts[1] in ("ur", "hi", "bn"):
+        ans = enforce_script(ans, parts[1], regenerate=lambda cp: _ai(cp))
     return {"translation": ans, "direction": direction, "real_ai": True}
 
 

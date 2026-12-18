@@ -20,7 +20,7 @@ FILES_DIR = ROOT / "workspace_files"; FILES_DIR.mkdir(exist_ok=True)
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 router = APIRouter(tags=["phase2"])
 from backend.hardening import uid as _uid, safe_get, safe_request, validate_public_url, safe_user_path, require_admin, audit, detect_crisis
-from backend.identity import identity_answer, with_identity
+from backend.identity import desired_script, enforce_script, identity_answer, with_identity
 from backend.websearch import html_to_text_and_links
 
 def db():
@@ -889,7 +889,15 @@ def skill_run_with_input(sid: str, b: SkillRunIn):
         from backend.providers import generate as provider_generate, provider_status
         if provider_status()["usable_now"]:
             output = provider_generate(prompt) or ""
-            if output: mode = "free-cloud-ai"
+            if output:
+                mode = "free-cloud-ai"
+                # Hindi-Urdu skill leaked Roman Urdu: enforce target script
+                # deterministically (explicit "to Urdu" in input wins).
+                _lang = desired_script(user_input)
+                if _lang:
+                    output = enforce_script(
+                        output, _lang,
+                        regenerate=lambda cp: provider_generate(with_identity(cp, role="skill")))
     except Exception:
         output = ""
     if not output:
