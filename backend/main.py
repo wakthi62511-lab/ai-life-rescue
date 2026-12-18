@@ -173,6 +173,8 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         return resp
 
 app.add_middleware(SecurityMiddleware)
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 AGENTS = [
     {"id": "research", "name": "Research Agent", "skills": ["research", "web", "summarize", "market"]},

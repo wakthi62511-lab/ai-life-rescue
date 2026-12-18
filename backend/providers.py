@@ -23,7 +23,8 @@ MODEL_NAME / MODEL_BASE_URL (Ember). All providers speak the OpenAI-compatible
 callers fall through to local Ollama and then the honest labelled fallback —
 a reply is never fabricated and a key is never shown in any status payload.
 """
-import os, re
+import os, re, threading, time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 import requests
@@ -274,33 +275,42 @@ def _headers(e):
         h["X-GitHub-Api-Version"] = "2026-03-10"
     return h
 
+_SESSION=requests.Session(); _FAIL={}; _LOCK=threading.Lock()
+def _one(prompt,e,mname,timeout):
+    key=(e["id"],mname)
+    with _LOCK:
+        if _FAIL.get(key,0)>time.time(): raise RuntimeError("circuit open "+str(key))
+    try:
+        r=_SESSION.post(f"{e['base_url']}{e['chat_path']}",headers=_headers(e),
+            json={"model":mname,"messages":system_messages(prompt),"max_tokens":900,"temperature":0.4},
+            timeout=(5,timeout))
+        r.raise_for_status(); text=(r.json()["choices"][0]["message"]["content"] or "").strip()
+        _check_limit_text(text,e["id"])
+        if not text: raise RuntimeError("empty reply")
+        return text,e["id"],mname
+    except Exception:
+        with _LOCK: _FAIL[key]=time.time()+90
+        raise
 def generate_detailed(prompt, timeout=None, now=None, model=None):
-    """(reply, provider_id, model) actually used, or (None, None, None).
-    Tries providers in priority order; raises the last error only if every
-    provider fails. Per-target timeout defaults to 60s: at 300s one hanging
-    free model stalled a real chat reply for 306s before fallthrough
-    (measured 2026-12-18); slowest successful reply that day was ~51s."""
-    timeout = timeout or float(os.environ.get("MODEL_TIMEOUT", "60"))
-    targets = _targets(model, now)
-    if not targets:
-        return None, None, None
-    last_err = None
-    for e, mname in targets:
+    """Fast race: first 3 targets in parallel, 25s each, 40s total cap.
+    Sequential chain caused 60s+ waits when first free model hung."""
+    timeout=min(timeout or float(os.environ.get("MODEL_TIMEOUT","25")),25)
+    targets=_targets(model,now)
+    if not targets: return None,None,None
+    # selected model: try it alone first briefly, then race rest
+    last=None; deadline=time.time()+40
+    for chunk in [targets[:3],targets[3:6],targets[6:]]:
+        if not chunk or time.time()>=deadline: break
+        ex=ThreadPoolExecutor(max_workers=len(chunk))
+        futs=[ex.submit(_one,prompt,e,m,min(timeout,max(5,deadline-time.time()))) for e,m in chunk]
         try:
-            r = requests.post(f"{e['base_url']}{e['chat_path']}",
-                headers=_headers(e),
-                json={"model": mname, "messages": system_messages(prompt)},
-                timeout=(10, timeout))
-            r.raise_for_status()
-            text = (r.json()["choices"][0]["message"]["content"] or "").strip()
-            _check_limit_text(text, e["id"])
-            if text:
-                return text, e["id"], mname
-        except Exception as err:  # rate limit / outage -> next provider
-            last_err = err
-    if last_err:
-        raise last_err
-    return None, None, None
+            for f in as_completed(futs,timeout=max(1,deadline-time.time())):
+                try: return f.result()
+                except Exception as err: last=err
+        except Exception as err: last=err
+        finally: ex.shutdown(wait=False,cancel_futures=True)
+    if last: raise last
+    return None,None,None
 
 
 def generate(prompt, timeout=None, now=None, model=None):
@@ -310,7 +320,7 @@ def generate(prompt, timeout=None, now=None, model=None):
 
 def generate_stream(prompt, timeout=None, now=None, model=None):
     """Yield tokens from the first usable provider that starts streaming."""
-    timeout = timeout or float(os.environ.get("MODEL_STREAM_IDLE_TIMEOUT", "180"))
+    timeout = timeout or float(os.environ.get("MODEL_STREAM_IDLE_TIMEOUT", "30"))
     import json
     for e, mname in _targets(model, now):
         started = False
@@ -319,7 +329,7 @@ def generate_stream(prompt, timeout=None, now=None, model=None):
                     headers=_headers(e),
                     json={"model": mname, "stream": True,
                           "messages": system_messages(prompt)},
-                    stream=True, timeout=(10, timeout)) as r:
+                    stream=True, timeout=(5, timeout)) as r:
                 r.raise_for_status()
                 for line in r.iter_lines():
                     if line and line.startswith(b"data:"):

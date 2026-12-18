@@ -20,7 +20,8 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlparse
 
-import requests
+import requests, threading, time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from backend.hardening import safe_get, safe_request
 
@@ -114,7 +115,7 @@ def _searxng(query, max_n):
         raise ValueError("SEARXNG_URL must start with http:// or https://")
     # Owner-configured instance (often localhost) — fetch only that host.
     r = requests.get(base + "/search", params={"q": query, "format": "json"},
-                     headers=UA, timeout=20)
+                     headers=UA, timeout=8)
     r.raise_for_status()
     data = r.json()
     return [{"url": x.get("url", ""), "title": x.get("title", ""),
@@ -124,7 +125,7 @@ def _searxng(query, max_n):
 
 def _bing_rss(query, max_n):
     r = safe_request("GET", "https://www.bing.com/search?format=rss&q=" + quote_plus(query),
-                     timeout=20, headers=UA)
+                     timeout=8, headers=UA)
     if r.status_code >= 400:
         raise ConnectionError(f"Bing RSS HTTP {r.status_code}")
     root = ET.fromstring(r.content)
@@ -141,7 +142,7 @@ def _bing_rss(query, max_n):
 
 
 def _ddg_lite(query, max_n):
-    r = safe_request("POST", "https://lite.duckduckgo.com/lite/", timeout=20,
+    r = safe_request("POST", "https://lite.duckduckgo.com/lite/", timeout=8,
                      headers=UA, data={"q": query})
     if r.status_code >= 400:
         raise ConnectionError(f"DuckDuckGo Lite HTTP {r.status_code}")
@@ -162,7 +163,7 @@ def _ddg_lite(query, max_n):
 
 
 def _ddg_html(query, max_n):
-    r = safe_request("POST", "https://html.duckduckgo.com/html/", timeout=20,
+    r = safe_request("POST", "https://html.duckduckgo.com/html/", timeout=8,
                      headers=UA, data={"q": query})
     if r.status_code >= 400:
         raise ConnectionError(f"DuckDuckGo HTML HTTP {r.status_code}")
@@ -190,7 +191,13 @@ PROVIDERS = [("SearXNG", "_searxng"), ("Bing RSS", "_bing_rss"),
              ("DuckDuckGo Lite", "_ddg_lite"), ("DuckDuckGo HTML", "_ddg_html")]
 
 
+_SEARCH_CACHE={}
 def search_web(query, max_n=5, merge=False):
+    _k=(query.strip().lower(),max_n,merge); _hit=_SEARCH_CACHE.get(_k)
+    if _hit and _hit[0]>time.time(): return [dict(x) for x in _hit[1]], list(_hit[2])
+    _r=_search_web_uncached(query,max_n,merge)
+    _SEARCH_CACHE[_k]=(time.time()+600,_r[0],_r[1]); return _r
+def _search_web_uncached(query, max_n=5, merge=False):
     """Try each free provider in order. Returns (results, providers_tried).
     merge=True (v10.1): collect from ALL providers and dedupe — a generic
     query where the first provider returns only homepages must not starve
@@ -474,7 +481,7 @@ def fetch_source(result, getter=None):
     src = {**result, "fetch_ok": False, "status": None, "published_date": None,
            "excerpt": "", "fetched_at": _now(), "fetch_error": None}
     try:
-        page = getter(result["url"], timeout=15, headers=UA)
+        page = getter(result["url"], timeout=8, headers=UA)
         src["status"] = getattr(page, "status_code", None)
         if src["status"] and src["status"] >= 400:
             src["fetch_error"] = f"HTTP {src['status']}"
@@ -627,11 +634,20 @@ def research_live(query, max_sources=5, search_fn=None, getter=None):
 
     def process(candidates):
         nonlocal fetch_attempts
-        for r in sorted(candidates, key=lambda r: _candidate_rank(query, r)):
+        _sorted=sorted(candidates, key=lambda r: _candidate_rank(query, r))
+        _pref={}
+        try:
+            with ThreadPoolExecutor(max_workers=5) as _ex:
+                _futs={_ex.submit(fetch_source,r,getter=getter):r["url"] for r in _sorted[:8]}
+                for _f in as_completed(_futs,timeout=12):
+                    try:_pref[_futs[_f]]=_f.result()
+                    except Exception:pass
+        except Exception:pass
+        for r in _sorted:
             if fetched_count() >= max_sources or fetch_attempts >= MAX_FETCH:
                 break
             fetch_attempts += 1
-            src = fetch_source(r, getter=getter)
+            src = _pref.get(r["url"]) or fetch_source(r, getter=getter)
             if not src["fetch_ok"]:
                 rejected.append({"url": src["url"], "title": src["title"],
                                  "reason": "fetch failed: " + (src["fetch_error"] or "unreadable")})
