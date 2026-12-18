@@ -74,8 +74,10 @@ CATALOG = [
      "key_env": (), "no_key": True,
      "base_url": "https://api.kilo.ai/api/gateway",
      "model_env": "KILO_MODEL",
+     # meta/muse-ember-1.1:free removed 2026-12-18: Kilo returns 404
+     # "model does not exist" — listing it as available was a lie.
      "models": ["nvidia/nemotron-3.5-lightning:free", "kilo-auto/free",
-                "meta/muse-ember-1.1:free", "z-ai/glm-5.3:free",
+                "z-ai/glm-5.3:free",
                 "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
      "note": ("Free no-key fallback via Kilo Gateway ':free' models only; "
               "each model has its own rate bucket, so the chain tries "
@@ -272,13 +274,16 @@ def _headers(e):
         h["X-GitHub-Api-Version"] = "2026-03-10"
     return h
 
-def generate(prompt, timeout=None, now=None, model=None):
-    """Reply text, or None if no provider usable. Tries providers in priority
-    order (Groq first); raises the last error only if every provider fails."""
-    timeout = timeout or float(os.environ.get("MODEL_TIMEOUT", "300"))
+def generate_detailed(prompt, timeout=None, now=None, model=None):
+    """(reply, provider_id, model) actually used, or (None, None, None).
+    Tries providers in priority order; raises the last error only if every
+    provider fails. Per-target timeout defaults to 60s: at 300s one hanging
+    free model stalled a real chat reply for 306s before fallthrough
+    (measured 2026-12-18); slowest successful reply that day was ~51s."""
+    timeout = timeout or float(os.environ.get("MODEL_TIMEOUT", "60"))
     targets = _targets(model, now)
     if not targets:
-        return None
+        return None, None, None
     last_err = None
     for e, mname in targets:
         try:
@@ -290,12 +295,17 @@ def generate(prompt, timeout=None, now=None, model=None):
             text = (r.json()["choices"][0]["message"]["content"] or "").strip()
             _check_limit_text(text, e["id"])
             if text:
-                return text
+                return text, e["id"], mname
         except Exception as err:  # rate limit / outage -> next provider
             last_err = err
     if last_err:
         raise last_err
-    return None
+    return None, None, None
+
+
+def generate(prompt, timeout=None, now=None, model=None):
+    """Reply text only (see generate_detailed for provider/model used)."""
+    return generate_detailed(prompt, timeout=timeout, now=now, model=model)[0]
 
 
 def generate_stream(prompt, timeout=None, now=None, model=None):

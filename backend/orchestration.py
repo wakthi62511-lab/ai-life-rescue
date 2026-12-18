@@ -114,11 +114,10 @@ def _generate_answer(prompt):
     provider is usable — caller must label that fallback, never fake it."""
     err = None
     try:
-        from backend.providers import generate as provider_generate, provider_status
-        reply = provider_generate(prompt)
+        from backend.providers import generate_detailed as provider_generate_detailed
+        reply, _prov, _mdl = provider_generate_detailed(prompt)
         if reply:
-            st = provider_status()
-            return reply, f"provider:{st['provider']}:{st['model']}", st["model"], None
+            return reply, f"provider:{_prov}:{_mdl}", _mdl, None
     except Exception as e:  # provider down must not hide a working Ollama
         err = f"provider: {str(e)[:160]}"
     try:

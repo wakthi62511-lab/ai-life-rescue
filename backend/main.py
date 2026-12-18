@@ -29,12 +29,14 @@ app = FastAPI(title="AI LIFE RESCUE", version=APP_VERSION,
 from starlette.middleware.base import BaseHTTPMiddleware
 from backend.p0 import (API_LIMIT, API_WINDOW, rate_limited, session_user)
 from backend.hardening import set_current_user, uid as _uid, detect_crisis, safe_get, safe_user_path, user_language, audit
-from backend.providers import generate as provider_generate, provider_status
+from backend.providers import (generate as provider_generate,
+    generate_detailed as provider_generate_detailed, provider_status)
 from backend.identity import desired_script, enforce_script, identity_answer, with_identity
 
 PUBLIC_API = {"/api/health", "/api/health/live", "/api/health/ready", "/api/auth/status",
               "/api/auth/register", "/api/auth/login", "/api/auth/password-reset",
-              "/api/emergency/resources", "/api/v120/plans",
+              "/api/emergency/resources", "/api/v120/plans", "/api/payments/status",
+              "/api/payments/webhook/polar", "/api/payments/webhook/paddle",
               "/api/auth/oauth/status"}
 CSRF_EXEMPT = {"/api/auth/register", "/api/auth/login", "/api/auth/password-reset"}
 
@@ -362,7 +364,11 @@ def chat(body: ChatIn):
         return {"reply": _identity, "mode": "identity", "model": None,
                 "language_detected": detect_language(body.message), "intent": "identity", "memory_used": []}
     # Smart Brain: Ember (free window / owner-allowed) -> Ollama -> honest offline
-    lang = body.language or user_language()
+    # Message script wins over the saved preference: a Bangla/Urdu/Hindi
+    # message must not get an "Answer in English" prompt (that forced a
+    # slow script-correction regeneration and garbled replies, 18 Dec).
+    _detected = detect_language(body.message)
+    lang = body.language or (_detected if _detected in ("bn", "hi", "ur") else user_language())
     _mem = relevant_memory(body.message)
     _c = db(); _hist = [dict(r) for r in _c.execute(
         "SELECT role,content FROM chat WHERE user_id=? ORDER BY id DESC LIMIT 7", (_uid(),))][::-1][:-1]; _c.close()
@@ -382,11 +388,20 @@ def chat(body: ChatIn):
                     + "\n".join(f"- {c.get('title','')[:160]} — {(c.get('excerpt') or c.get('snippet') or '')[:400]} ({c.get('url','')})" for c in _sources) + "\n")
     elif needs_live_search(body.message):
         _src_txt = "Live search was attempted but returned no sources; say that plainly, do not invent today's facts.\n"
+    _lang_line = {"bn": "বাংলায় উত্তর দাও। শুধু বাংলা লিপিতে লেখো।\n",
+                  "hi": "हिन्दी में उत्तर दो। केवल देवनागरी लिपि में लिखो।\n",
+                  "ur": "اردو میں جواب دیں۔ صرف اردو رسم الخط میں لکھیں۔\n"}.get(
+                      lang, "Answer in English.\n")
     prompt = with_identity(
-        ("বাংলায় উত্তর দাও।\n" if lang == "bn" else "Answer in English.\n") +
+        _lang_line +
         _src_txt + ((_ctx + "\n") if _ctx else "") + "User: " + body.message[:8000])
+    _used = [None, None]  # provider/model that actually answered
+    def _gen(cp):
+        text, prov, mdl = provider_generate_detailed(cp, model=body.model)
+        if text: _used[0], _used[1] = prov, mdl
+        return text
     try:
-        preply = provider_generate(prompt, model=body.model)
+        preply = _gen(prompt)
     except Exception as e:
         preply = None; log("provider_error", str(e)[:200])
     if preply:
@@ -394,12 +409,14 @@ def chat(body: ChatIn):
         if _lang:
             preply = enforce_script(
                 preply, _lang,
-                regenerate=lambda cp: provider_generate(with_identity(cp), model=body.model))
+                regenerate=lambda cp: _gen(with_identity(cp)))
         c = db(); c.execute("INSERT INTO chat(role,content,created,user_id) VALUES('assistant',?,?,?)", (preply, now(), _uid())); c.commit(); c.close()
-        st = provider_status(); log("chat", f"provider:{st['model']}")
-        return {"reply": preply, "mode": f"provider:{st['provider']}:{st['model']}",
-                "model": st["model"], "free_window": st["free_window"],
-                "paid_after_warning": st["paid_after_warning"],
+        st = provider_status(); log("chat", f"provider:{_used[0]}:{_used[1]}")
+        return {"reply": preply, "mode": f"provider:{_used[0]}:{_used[1]}",
+                "model": _used[1], "free_window": st["free_window"],
+                # Ember price note only when Ember actually answered;
+                # free no-key providers must not show a paid warning.
+                "paid_after_warning": st["paid_after_warning"] if _used[0] == "meta" else "",
                 "language_detected": detect_language(body.message),
                 "intent": classify_intent(body.message),
                 "memory_used": [m["key"] for m in _mem],
@@ -527,10 +544,11 @@ def models():
        "models":st["models"],"scope":"local","real_ai":bool(st["models"]),
        "last_checked":datetime.now(timezone.utc).isoformat(),
        "instructions":"Install Ollama from ollama.com, then: ollama pull llama3.2:3b (light, ~2GB, good for RX 580/16GB)."},
-      {"name":("Meta Muse Ember 1.1" if pr["provider"]=="meta" else "Muse Ember 1.1 via OpenRouter"),
+      {"name":("Meta Muse Ember 1.1" if pr["provider"]=="meta" else f"Free cloud AI ({pr['provider']})"),
        "classification":pr["classification"],"status":"usable" if pr["usable_now"] else "not configured/paused",
        "model":pr["model"],"scope":"external","real_ai":pr["usable_now"],
-       "last_checked":pr["last_checked"],"instructions":pr["note"]+" "+pr["paid_after_warning"]}]
+       "last_checked":pr["last_checked"],
+       "instructions":pr["note"]+(" "+pr["paid_after_warning"] if pr["provider"]=="meta" else "")}]
     for cp in pr.get("providers",[]):
         if cp["id"]=="meta": continue
         providers.append({"name":cp["name"],"classification":"WORKING" if cp["usable_now"] else "REQUIRES CREDENTIALS",

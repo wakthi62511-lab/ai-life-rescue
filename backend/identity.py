@@ -92,6 +92,7 @@ def language_directive(prompt):
     text = prompt or ""
     if "User:" in text:
         text = text.rsplit("User:", 1)[1]
+    text = text.replace("।", "").replace("॥", "")  # danda is not Hindi evidence
     counts = {
         "ur": len(re.findall(r"[\u0600-\u06FF]", text)),
         "hi": len(re.findall(r"[\u0900-\u097F]", text)),
@@ -154,6 +155,7 @@ def desired_script(text):
     for lang, rx in _EXPLICIT_TARGET:
         if rx.search(t):
             return lang
+    t = t.replace("।", "").replace("॥", "")  # danda is not Hindi evidence
     counts = {k: len(re.findall(f"[{v}]", t)) for k, v in _SCRIPT_RANGES.items()}
     lang = max(counts, key=counts.get)
     return lang if counts[lang] >= 2 else None
@@ -162,6 +164,11 @@ def script_violations(output, lang):
     """Foreign-script fragments in output that should be pure `lang`."""
     if not output or lang not in _SCRIPT_RANGES:
         return []
+    # Danda ।/॥ (U+0964/U+0965) is shared Bangla/Hindi sentence
+    # punctuation, not Devanagari text: counting it flagged every clean
+    # Bangla reply ending in । as a violation (needless regenerate +
+    # stripped tokens, measured 2026-12-18).
+    output = output.replace("।", "").replace("॥", "")
     bad = []
     for other, rng in _SCRIPT_RANGES.items():
         if other != lang:
