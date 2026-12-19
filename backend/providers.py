@@ -79,9 +79,13 @@ CATALOG = [
      # "model does not exist" — listing it as available was a lie.
      # lightning removed 19 Dec: reasoning eats all max_tokens -> empty
      # content. glm-5.3 removed: Kilo 404. Verified live 19 Dec instead:
-     "models": ["kilo-auto/free", "nvidia/nemotron-3.5-super-vl:free",
-                "upstage/solar-mini-4-5-free",
-                "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
+     "models": ["kilo-auto/free", "upstage/solar-mini-4-5-free",
+                "nvidia/nemotron-3.5-super-vl:free",
+                "~recursive/flint-latest:free", "recursive/flint-v1.1:free",
+                "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+                "liquid/lfm-3-1.7b:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free",
+                "prime-intellect/intellect-4:free"],  # toolcall/stealth excluded: 400/503 live
      "note": ("Free no-key fallback via Kilo Gateway ':free' models only; "
               "each model has its own rate bucket, so the chain tries "
               "several. No account/key/card.")},
@@ -98,11 +102,53 @@ CATALOG = [
      "key_env": (), "no_key": True,
      "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
      "model_env": "OVH_MODEL",
-     "models": ["gpt-oss-20b", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b",
-                "Mistral-Small-3.2-24B-Instruct-2506", "Qwen3.5-9B",
-                "DeepSeek-V4.1-Flash-1017"],
+     "models": ["gpt-oss-20b", "Qwen3.5-9B", "qwen3.6-35b-a3b",
+                "Mistral-Small-3.2-24B-Instruct-2506", "gemma-4-26b-a4b",
+                "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b",
+                "DeepSeek-V4.1-Flash-1017", "Qwen3.6-27B", "laguna-xs-2.1",
+                "nemotron3-nano-30b", "clef-flash"],
      "note": ("Free anonymous fallback: 2 requests/minute per IP per model, "
               "best-effort. No account/key/card; prompts go to OVHcloud EU.")},
+    {"id": "llm7", "name": "LLM7 (free, no key, IP quota)",
+     "key_env": (), "no_key": True,
+     "base_url": "https://api.llm7.io/v1", "model_env": "LLM7_MODEL",
+     "models": ["gpt-oss:20b", "mistral-Nemo-Instruct-2407", "gemma4:31b",
+                "gpt-oss:120b"],
+     "note": "Free anonymous IP quota; 429 + Retry-After when exhausted."},
+    {"id": "opencode", "name": "OpenCode Zen (free models, no key)",
+     "key_env": (), "no_key": True,
+     "base_url": "https://opencode.ai/zen/v1", "model_env": "OPENCODE_MODEL",
+     "models": ["mimo-v2.6-flash-free", "deepseek-v4.1-flash-free",
+                "nemotron-3.5-super-vl-free", "hy4-flash-free",
+                "muse-ember-1.1-free", "big-pickle"],
+     "note": "Free $0 models; anonymous IP free-usage limit applies."},
+    # Free-KEY providers: usable only if Wakthi sets the env key (free
+    # signup, no card). Each adds a separate quota bucket.
+    {"id": "cerebras", "name": "Cerebras (cloud, free tier)",
+     "key_env": ("CEREBRAS_API_KEY",),
+     "base_url": "https://api.cerebras.ai/v1", "model_env": "CEREBRAS_MODEL",
+     "models": ["llama-3.3-70b", "llama3.1-8b", "qwen-3-32b"],
+     "note": "Free tier. Key: cloud.cerebras.ai"},
+    {"id": "sambanova", "name": "SambaNova (cloud, free tier)",
+     "key_env": ("SAMBANOVA_API_KEY",),
+     "base_url": "https://api.sambanova.ai/v1", "model_env": "SAMBANOVA_MODEL",
+     "models": ["Meta-Llama-3.3-70B-Instruct", "DeepSeek-V3-0324",
+                "Meta-Llama-3.1-8B-Instruct"],
+     "note": "Free tier. Key: cloud.sambanova.ai"},
+    {"id": "mistral", "name": "Mistral (cloud, free tier)",
+     "key_env": ("MISTRAL_API_KEY",),
+     "base_url": "https://api.mistral.ai/v1", "model_env": "MISTRAL_MODEL",
+     "models": ["mistral-small-latest", "open-mistral-nemo",
+                "codestral-latest"],
+     "note": "Free Experiment tier. Key: console.mistral.ai"},
+    {"id": "nvidia", "name": "NVIDIA NIM (cloud, free tier)",
+     "key_env": ("NVIDIA_API_KEY",),
+     "base_url": "https://integrate.api.nvidia.com/v1",
+     "model_env": "NVIDIA_MODEL",
+     "models": ["meta/llama-3.3-70b-instruct",
+                "deepseek-ai/deepseek-v4.1-flash",
+                "qwen/qwen3-32b"],
+     "note": "Free developer credits. Key: build.nvidia.com"},
 ]
 
 
@@ -249,7 +295,7 @@ def _targets(model=None, now=None):
         if e["usable_now"]:
             # No-key providers rate-limit per model/IP (Pollinations 402,
             # OVH/Kilo 429), so try every free model before giving up.
-            models = e["models"] if e["no_key"] else [e["model"]]
+            models = e["models"]  # every model = separate quota bucket
             chain.extend((e, m) for m in models)
     if model and model != "auto" and ":" in model:
         pid, _, mname = model.partition(":")
@@ -282,15 +328,39 @@ _SESSION=requests.Session(); _FAIL={}; _LOCK=threading.Lock()
 # per reply -> 429 on all -> 90s breaker on every Kilo model -> app dead
 # after ~2 chats (19 Dec). Hedge instead: start one, add next only if
 # slow. Pollinations last (45s-apart limit), 550B model late (slow).
-_PREF=[("kilo","kilo-auto/free"),("kilo","nvidia/nemotron-3.5-super-vl:free"),
- ("kilo","upstage/solar-mini-4-5-free"),("ovh","gpt-oss-20b"),
- ("kilo","nvidia/nemotron-3-ultra-550b-a55b:free"),("ovh","Qwen3.5-9B"),
- ("kilo","openrouter/free"),("ovh","Mistral-Small-3.2-24B-Instruct-2506"),
- ("ovh","Meta-Llama-3_3-70B-Instruct"),("ovh","gpt-oss-120b"),
- ("ovh","DeepSeek-V4.1-Flash-1017"),("pollinations","openai-fast")]
+_PREF=[("kilo","kilo-auto/free"),("kilo","upstage/solar-mini-4-5-free"),
+ ("kilo","nvidia/nemotron-3.5-super-vl:free"),("ovh","gpt-oss-20b"),
+ ("kilo","~recursive/flint-latest:free"),("ovh","Qwen3.5-9B"),
+ ("kilo","recursive/flint-v1.1:free"),("ovh","qwen3.6-35b-a3b"),
+ ("kilo","nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"),
+ ("ovh","Mistral-Small-3.2-24B-Instruct-2506"),("kilo","liquid/lfm-3-1.7b:free"),
+ ("ovh","gemma-4-26b-a4b"),("kilo","nvidia/nemotron-3-ultra-550b-a55b:free"),
+ ("ovh","Meta-Llama-3_3-70B-Instruct"),("kilo","openrouter/free"),
+ ("ovh","gpt-oss-120b"),("ovh","DeepSeek-V4.1-Flash-1017"),
+ ("ovh","Qwen3.6-27B"),("ovh","laguna-xs-2.1"),("ovh","nemotron3-nano-30b"),
+ ("ovh","clef-flash"),("kilo","prime-intellect/intellect-4:free"),
+ ("opencode","mimo-v2.6-flash-free"),("llm7","gpt-oss:20b"),
+ ("opencode","deepseek-v4.1-flash-free"),("llm7","mistral-Nemo-Instruct-2407"),
+ ("opencode","nemotron-3.5-super-vl-free"),("llm7","gemma4:31b"),
+ ("opencode","hy4-flash-free"),("llm7","gpt-oss:120b"),
+ ("opencode","muse-ember-1.1-free"),("opencode","big-pickle"),
+ ("pollinations","openai-fast")]
+_ROT=[0]
+def _rotate(targets):
+    """Round-robin the top tier so one free bucket is not burned by
+    every chat (the 19 Dec 'dead after 2 chats' cause). Tight-IP
+    providers stay at the end in _PREF order."""
+    if len(targets)<3 or targets[0][0]["key_set"]: return targets
+    with _LOCK:
+        _ROT[0]+=1; off=_ROT[0]%min(6,len(targets))
+    return targets[off:off+6]+targets[:off]+targets[off+6:] if off else targets
 def _ordered(targets):
     rank={k:i for i,k in enumerate(_PREF)}
-    return sorted(targets,key=lambda t:rank.get((t[0]["id"],t[1]),50))
+    cat={spec["id"]:i for i,spec in enumerate(CATALOG)}
+    # Keyed free tiers first (own quota, usually faster), then no-key
+    # interleaved by _PREF so one IP-limited provider is not hammered.
+    return sorted(targets,key=lambda t:(0,cat[t[0]["id"]]) if t[0]["key_set"]
+                  else (1,rank.get((t[0]["id"],t[1]),50)))
 def _one(prompt,e,mname,timeout,max_tokens=550):
     key=(e["id"],mname)
     with _LOCK:
@@ -305,8 +375,14 @@ def _one(prompt,e,mname,timeout,max_tokens=550):
         with _LOCK: _FAIL.pop(key,None)
         return text,e["id"],mname
     except Exception as err:
-        code=getattr(getattr(err,"response",None),"status_code",None)
-        cool=3600 if code==404 else 20  # was 90s: one 429 burst killed app
+        resp=getattr(err,"response",None); code=getattr(resp,"status_code",None)
+        cool=20
+        if code in (401,403,404): cool=3600
+        elif code==429:
+            cool=60
+            try: cool=min(3600,max(60,int(resp.headers.get("Retry-After",60))))
+            except Exception: pass
+        elif code and code>=500: cool=30
         with _LOCK: _FAIL[key]=time.time()+cool
         raise
 def generate_detailed(prompt, timeout=None, now=None, model=None, max_tokens=550):
@@ -316,17 +392,17 @@ def generate_detailed(prompt, timeout=None, now=None, model=None, max_tokens=550
     timeout=min(timeout or float(os.environ.get("MODEL_TIMEOUT","20")),20)
     targets=_targets(model,now)
     if not targets: return None,None,None
-    if not model or model=="auto": targets=_ordered(targets)
+    if not model or model=="auto": targets=_rotate(_ordered(targets))
     deadline=time.time()+18; last=None; idx=0; futs={}
     ex=ThreadPoolExecutor(max_workers=4)
     try:
         while time.time()<deadline:
-            while idx<len(targets) and len(futs)<1+int((18-(deadline-time.time()))//3) and len(futs)<4:
+            while idx<len(targets) and len(futs)<1+int((18-(deadline-time.time()))//2) and len(futs)<4:
                 e,m=targets[idx]; idx+=1
                 futs[ex.submit(_one,prompt,e,m,min(timeout,max(5,deadline-time.time())),max_tokens)]=True
             if not futs: break
             try:
-                for f in as_completed(list(futs),timeout=min(3,max(1,deadline-time.time()))):
+                for f in as_completed(list(futs),timeout=min(2,max(1,deadline-time.time()))):
                     futs.pop(f,None)
                     try: return f.result()
                     except Exception as err: last=err
@@ -345,10 +421,12 @@ def generate_stream(prompt, timeout=None, now=None, model=None):
     """Yield tokens from the first usable provider that starts streaming."""
     timeout = timeout or float(os.environ.get("MODEL_STREAM_IDLE_TIMEOUT", "30"))
     import json
-    for e, mname in _targets(model, now):
+    tg=_targets(model, now)
+    if not model or model=="auto": tg=_rotate(_ordered(tg))
+    for e, mname in tg:
         started = False
         try:
-            with requests.post(f"{e['base_url']}{e['chat_path']}",
+            with _SESSION.post(f"{e['base_url']}{e['chat_path']}",
                     headers=_headers(e),
                     json={"model": mname, "stream": True,
                           "messages": system_messages(prompt)},
