@@ -177,6 +177,13 @@ def public_registration_enabled() -> bool:
     ALR_PUBLIC_REGISTRATION=0 to return to invite-only instantly."""
     return os.environ.get("ALR_PUBLIC_REGISTRATION", "1") != "0"
 
+def owner_username() -> str:
+    """Username allowed to claim the first (admin) account after a fresh
+    DB. Set ALR_OWNER_USERNAME in the host env (never in code: the repo
+    is public). Unset = first-account setup stays locked (fail-safe),
+    so a stranger can never win the first-admin race on a public URL."""
+    return os.environ.get("ALR_OWNER_USERNAME", "").strip().lower()
+
 RESERVED_USERNAMES = {"admin", "administrator", "root", "system", "support",
                       "ai-life-rescue", "ailiferescue", "owner", "moderator"}
 
@@ -203,7 +210,11 @@ def register(body: AuthIn, request: Request):
         c.close(); raise HTTPException(409, "That email is already registered. Log in instead.")
     invite = None
     n_users = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-    if n_users > 0 and username.lower() in RESERVED_USERNAMES:
+    if n_users == 0 and username.lower() != owner_username():
+        # First account becomes admin: owner-only claim, no race.
+        c.close(); raise HTTPException(403, "Setup is reserved for the owner. Registration opens after owner setup.")
+    if n_users > 0 and (username.lower() in RESERVED_USERNAMES
+                        or (owner_username() and username.lower() == owner_username())):
         c.close(); raise HTTPException(400, "That username is reserved. Choose another.")
     if n_users > 0 and body.invite_token:
         # Optional invitation still honoured (can carry a role); a bogus or

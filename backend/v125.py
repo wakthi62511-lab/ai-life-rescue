@@ -213,6 +213,12 @@ def link_or_create_user(provider, subject, email, email_verified, display_name):
         uid = user["id"]
     else:
         n = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if n == 0:
+            # OAuth must never claim the first (admin) account; the owner
+            # registers with a password first, then OAuth can link.
+            c.rollback(); c.close()
+            raise HTTPException(403, "Owner setup is not complete yet. "
+                                "Registration opens after owner setup.")
         if n > 0 and not public_registration_enabled():
             c.rollback(); c.close()
             raise HTTPException(403, "Registration is invite-only right now. "
