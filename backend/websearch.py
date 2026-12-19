@@ -115,7 +115,7 @@ def _searxng(query, max_n):
         raise ValueError("SEARXNG_URL must start with http:// or https://")
     # Owner-configured instance (often localhost) — fetch only that host.
     r = requests.get(base + "/search", params={"q": query, "format": "json"},
-                     headers=UA, timeout=8)
+                     headers=UA, timeout=5)
     r.raise_for_status()
     data = r.json()
     return [{"url": x.get("url", ""), "title": x.get("title", ""),
@@ -125,7 +125,7 @@ def _searxng(query, max_n):
 
 def _bing_rss(query, max_n):
     r = safe_request("GET", "https://www.bing.com/search?format=rss&q=" + quote_plus(query),
-                     timeout=8, headers=UA)
+                     timeout=5, headers=UA)
     if r.status_code >= 400:
         raise ConnectionError(f"Bing RSS HTTP {r.status_code}")
     root = ET.fromstring(r.content)
@@ -142,7 +142,7 @@ def _bing_rss(query, max_n):
 
 
 def _ddg_lite(query, max_n):
-    r = safe_request("POST", "https://lite.duckduckgo.com/lite/", timeout=8,
+    r = safe_request("POST", "https://lite.duckduckgo.com/lite/", timeout=5,
                      headers=UA, data={"q": query})
     if r.status_code >= 400:
         raise ConnectionError(f"DuckDuckGo Lite HTTP {r.status_code}")
@@ -163,7 +163,7 @@ def _ddg_lite(query, max_n):
 
 
 def _ddg_html(query, max_n):
-    r = safe_request("POST", "https://html.duckduckgo.com/html/", timeout=8,
+    r = safe_request("POST", "https://html.duckduckgo.com/html/", timeout=5,
                      headers=UA, data={"q": query})
     if r.status_code >= 400:
         raise ConnectionError(f"DuckDuckGo HTML HTTP {r.status_code}")
@@ -187,40 +187,88 @@ def _ddg_html(query, max_n):
     return out
 
 
-PROVIDERS = [("SearXNG", "_searxng"), ("Bing RSS", "_bing_rss"),
+def _google_news(query, max_n):
+    bn = bool(re.search(r"[\u0980-\u09FF]", query or ""))
+    loc = "hl=bn&gl=BD&ceid=BD:bn" if bn else "hl=en-US&gl=US&ceid=US:en"
+    r = safe_request("GET", "https://news.google.com/rss/search?q=" + quote_plus(query) + "&" + loc,
+                     timeout=5, headers=UA)
+    if r.status_code >= 400:
+        raise ConnectionError(f"Google News RSS HTTP {r.status_code}")
+    root = ET.fromstring(r.content)
+    out = []
+    for item in root.iter("item"):
+        d = {c.tag: (c.text or "") for c in item}
+        out.append({"url": d.get("link", ""), "title": d.get("title", ""),
+                    "snippet": d.get("description", ""), "provider": "Google News RSS"})
+        if len(out) >= max_n:
+            break
+    return out
+
+
+PROVIDERS = [("SearXNG", "_searxng"), ("Google News RSS", "_google_news"), ("Bing RSS", "_bing_rss"),
              ("DuckDuckGo Lite", "_ddg_lite"), ("DuckDuckGo HTML", "_ddg_html")]
 
 
 _SEARCH_CACHE={}
+_PROVIDER_DOWN={}  # name -> skip-until epoch (flaky provider circuit breaker)
 def search_web(query, max_n=5, merge=False):
-    _k=(query.strip().lower(),max_n,merge); _hit=_SEARCH_CACHE.get(_k)
+    _k=(" ".join(query.strip().lower().split()),max_n,merge); _hit=_SEARCH_CACHE.get(_k)
     if _hit and _hit[0]>time.time(): return [dict(x) for x in _hit[1]], list(_hit[2])
     _r=_search_web_uncached(query,max_n,merge)
-    _SEARCH_CACHE[_k]=(time.time()+600,_r[0],_r[1]); return _r
+    # Never cache empty/failed results: one flaky-provider moment must not
+    # poison the same query for 10 minutes (Bangla news, 19 Dec).
+    if _r[0]:
+        _SEARCH_CACHE[_k]=(time.time()+600,_r[0],_r[1])
+    return _r
 def _search_web_uncached(query, max_n=5, merge=False):
-    """Try each free provider in order. Returns (results, providers_tried).
-    merge=True (v10.1): collect from ALL providers and dedupe — a generic
-    query where the first provider returns only homepages must not starve
-    the pipeline. Raises ConnectionError only when every configured
-    provider failed — callers must report live research unavailable."""
+    """Race free providers in parallel (was sequential: Bing 8s + DDG Lite
+    8s + DDG HTML 8s = 24s+ per query variant when providers flake).
+    Per-provider timeout 5s, whole race capped ~6s, failed/empty provider
+    circuit-broken for 90s. merge=True collects whoever answers in time;
+    otherwise first non-empty answer wins. Raises only if all fail."""
     max_n = max(1, min(int(max_n or 5), 20))
+    now = time.time()
+    active = [(n, f) for n, f in PROVIDERS if _PROVIDER_DOWN.get(n, 0) <= now]
+    if not active:  # all cooling down: try them anyway rather than fail
+        active = list(PROVIDERS)
     tried, errors, collected = [], [], []
-    for name, fn_name in PROVIDERS:
+    deadline = now + 6
+    ex = ThreadPoolExecutor(max_workers=len(active))
+    try:
+        futs = {ex.submit(globals()[fn], query, max_n): name for name, fn in active}
         try:
-            results = globals()[fn_name](query, max_n)
-        except Exception as e:
-            tried.append({"provider": name, "ok": False, "error": str(e)[:200]})
-            errors.append(f"{name}: {str(e)[:120]}")
-            continue
-        if results is None:
-            continue  # not configured (SearXNG without env)
-        results = _dedupe(results, max_n)
-        tried.append({"provider": name, "ok": bool(results), "results": len(results)})
-        if results and not merge:
-            return results, tried
-        collected.extend(results)
-        if len(_dedupe(collected, max_n)) >= max_n:
-            break
+            done = as_completed(futs, timeout=max(1, deadline - time.time()))
+            for fut in done:
+                name = futs[fut]
+                try:
+                    results = fut.result()
+                except Exception as e:
+                    _PROVIDER_DOWN[name] = time.time() + 90
+                    tried.append({"provider": name, "ok": False, "error": str(e)[:200]})
+                    errors.append(f"{name}: {str(e)[:120]}")
+                    continue
+                if results is None:
+                    continue  # not configured (SearXNG without env)
+                results = _dedupe(results, max_n)
+                tried.append({"provider": name, "ok": bool(results), "results": len(results)})
+                if not results:
+                    _PROVIDER_DOWN[name] = time.time() + 90  # empty = likely blocked/flaky
+                    continue
+                _PROVIDER_DOWN.pop(name, None)
+                if not merge:
+                    return results, tried
+                collected.extend(results)
+                # 3 good sources = enough evidence; do not wait out a
+                # hung provider for a 4th/5th (that wait was the 1-min bug)
+                if len(_dedupe(collected, max_n)) >= min(max_n, 3):
+                    break
+        except Exception:
+            pass  # race deadline hit: use whatever already arrived
+    finally:
+        for _fut, _name in futs.items():
+            if not _fut.done():
+                _PROVIDER_DOWN[_name] = time.time() + 90  # hung = flaky, skip next
+        ex.shutdown(wait=False)  # hung provider must not block the reply
     if collected:
         return _dedupe(collected, max_n), tried
     if errors and len(errors) == len(tried):
@@ -481,7 +529,7 @@ def fetch_source(result, getter=None):
     src = {**result, "fetch_ok": False, "status": None, "published_date": None,
            "excerpt": "", "fetched_at": _now(), "fetch_error": None}
     try:
-        page = getter(result["url"], timeout=8, headers=UA)
+        page = getter(result["url"], timeout=5, headers=UA)
         src["status"] = getattr(page, "status_code", None)
         if src["status"] and src["status"] >= 400:
             src["fetch_error"] = f"HTTP {src['status']}"
@@ -511,13 +559,49 @@ BN_TERMS = {"গবেষণা":"research","কৃত্রিম":"artificial"
  "gobeshona":"research","kritrim":"artificial","buddhimotta":"intelligence","projukti":"technology",
  "shastho":"health","shikkha":"education","orthoniti":"economy","jolobayu":"climate","khobor":"news",
  "shorboshesh":"latest","tarikh":"date","prokashito":"published","tottho":"information","utsho":"source",
- "ki":"what","kobe":"when","kivabe":"how","keno":"why"}
+ "ki":"what","kobe":"when","kivabe":"how","keno":"why",
+ "আজকের":"today","আজ":"today","এখন":"now","বাংলাদেশ":"Bangladesh","ঢাকা":"Dhaka",
+ "আবহাওয়া":"weather","দাম":"price","ক্রিকেট":"cricket","ফুটবল":"football",
+ "নির্বাচন":"election","ডলার":"dollar","সোনা":"gold","চাকরি":"job","বাজার":"market",
+ "খেলা":"sports","সরকার":"government","প্রধানমন্ত্রী":"prime minister","বৃষ্টি":"rain",
+ "তাপমাত্রা":"temperature","ফলাফল":"result","স্কোর":"score","টাকা":"taka",
+ "ajker":"today","aj":"today","bangladesh":"Bangladesh","dhaka":"Dhaka",
+ "abohawa":"weather","dam":"price","cricket":"cricket","nirbachon":"election",
+ "dollar":"dollar","sona":"gold","chakri":"job","bazar":"market","khela":"sports",
+ "sorkar":"government","brishti":"rain","folafol":"result"}
+
+_BN_SUFFIXES = ("গুলোর","গুলো","দের","ের","তে","কে","য়","র","ে")
+def _bn_lookup(w):
+    if w in BN_TERMS: return BN_TERMS[w]
+    for suf in _BN_SUFFIXES:
+        if w.endswith(suf) and len(w) > len(suf) + 1 and w[:-len(suf)] in BN_TERMS:
+            return BN_TERMS[w[:-len(suf)]]
+    return None
 def _terms(query):
     out=[]
     for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", (query or "").lower()):
         if w in STOP: continue
-        out.append(BN_TERMS.get(w, w))
+        mapped = _bn_lookup(w)
+        if mapped:
+            out.append(mapped)
+            if re.search(r"[\u0980-\u09FF]", w):
+                out.append(w)  # keep Bangla term: BN pages must match too
+        else:
+            out.append(w)
     return out
+def english_query(query):
+    """Bangla/Banglish query -> English keyword query via BN_TERMS.
+    Search engines return far more/fresher results for English news terms;
+    unmapped Bangla words are dropped, mapped ones kept in order."""
+    words=[]
+    for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", (query or "").lower()):
+        if w in STOP: continue
+        mapped = _bn_lookup(w)
+        if mapped: words.append(mapped)
+        elif not re.search(r"[\u0980-\u09FF]", w): words.append(w)
+    tail = [w for w in words if w in ("today", "latest", "now")]
+    words = [w for w in words if w not in ("today", "latest", "now")] + tail
+    return " ".join(words)
 SYNONYMS = {"ai": ["ai", "artificial intelligence", "chatgpt", "gpt", "gemini", "llm"],
             "news": ["news", "announcement", "announced", "release", "released", "update", "launch"],
             "announcement": ["announcement", "announced", "news", "release", "launch"],
@@ -535,6 +619,11 @@ def _relevant(query, title, excerpt):
     if not terms:
         return True, []
     hay = " " + (title + " " + excerpt).lower() + " "
+    # Proper-noun terms (Bangladesh/Dhaka from BN map) are REQUIRED:
+    # generic pages containing only 'news/today' are not relevant.
+    required = [t.lower() for t in terms if t[:1].isupper()]
+    if required and not any(re.search(r"\b" + re.escape(r) + r"\b", hay) for r in required):
+        return False, []
     hits, date_terms = [], []
     for t in terms:
         if re.fullmatch(r"(19|20)\d\d", t) or t in SYNONYMS and t in (
@@ -554,6 +643,15 @@ def expand_query(query):
     Original first; synonyms + announcement/release phrasing after."""
     q = re.sub(r"\s+", " ", (query or "")).strip()
     if not q: return []
+    if re.search(r"[\u0980-\u09FF]", q):
+        eng = english_query(q)
+        # English variant FIRST: Bing/DDG return garbage for raw Bangla
+        # queries (verified live 19 Dec); Bangla original is the fallback.
+        out = []
+        if eng:
+            out.append(eng if re.search(r"\b(news|today|latest)\b", eng) else eng + " news today")
+        out.append(q)
+        return out[:2]
     out = [q]
     low = q.lower()
     month_year = re.search(r"(january|february|march|april|may|june|july|august|"
@@ -597,7 +695,7 @@ def extract_urls(text):
         if u not in urls: urls.append(u)
     return urls[:5]
 
-def research_live(query, max_sources=5, search_fn=None, getter=None):
+def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=18):
     """Search + fetch each source individually with QC (v9.3) and v10.1
     generic-query rescue: expanded query variants, up to 20 candidates
     merged across providers, article-like ranking, retry with the next
@@ -627,7 +725,9 @@ def research_live(query, max_sources=5, search_fn=None, getter=None):
     citations, rejected, seen_excerpts = [], [], set()
     seen_keys, seen_titles = set(), set()
     tried_all, providers_used, total_results, fetch_attempts = [], [], 0, 0
-    MAX_CANDIDATES, MAX_FETCH = 20, 20
+    MAX_CANDIDATES, MAX_FETCH = 20, 12
+    _deadline = time.time() + deadline_s
+    _enough = 2 if re.search(r"[\u0980-\u09FF]", query or "") else 3
 
     def fetched_count():
         return sum(1 for c in citations if c["fetch_ok"])
@@ -639,7 +739,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None):
         try:
             with ThreadPoolExecutor(max_workers=5) as _ex:
                 _futs={_ex.submit(fetch_source,r,getter=getter):r["url"] for r in _sorted[:8]}
-                for _f in as_completed(_futs,timeout=12):
+                for _f in as_completed(_futs,timeout=max(1,min(8,_deadline-time.time()))):
                     try:_pref[_futs[_f]]=_f.result()
                     except Exception:pass
         except Exception:pass
@@ -699,7 +799,9 @@ def research_live(query, max_sources=5, search_fn=None, getter=None):
     for variant in variants:
         if fetched_count() >= max_sources or fetch_attempts >= MAX_FETCH:
             break
-        if citations and fetched_count() >= 3 and variant != variants[0]:
+        if time.time() > _deadline:
+            break  # hard budget: chat must not wait minutes for sources
+        if citations and fetched_count() >= _enough and variant != variants[0]:
             break  # enough valid sources; do not burn more providers
         try:
             results, tried = search_fn(variant, MAX_CANDIDATES)
