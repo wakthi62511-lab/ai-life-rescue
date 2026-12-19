@@ -197,7 +197,7 @@ def register(body: AuthIn, request: Request):
     if len(body.password) > 256:
         raise HTTPException(400, "Password too long (max 256 characters)")
     c = db(); c.execute("BEGIN IMMEDIATE")  # serialize first-admin + invite use
-    if c.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+    if c.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone():
         c.close(); raise HTTPException(409, "Username already exists. Log in instead.")
     if email and c.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone():
         c.close(); raise HTTPException(409, "That email is already registered. Log in instead.")
@@ -269,7 +269,7 @@ def login(body: AuthIn, request: Request):
         from backend.hardening import audit; audit("login_rate_limited", body.username.strip()[:64])
         raise HTTPException(429, "Too many login attempts. Wait a few minutes and retry.")
     c = db()
-    u = c.execute("SELECT * FROM users WHERE username=?", (body.username.strip(),)).fetchone()
+    u = c.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE", (body.username.strip(),)).fetchone()
     c.close()
     # Constant-work login: unknown users still pay PBKDF2 cost (no timing
     # username enumeration); over-long passwords rejected before hashing.
