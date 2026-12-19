@@ -169,6 +169,9 @@ def script_violations(output, lang):
     # Bangla reply ending in । as a violation (needless regenerate +
     # stripped tokens, measured 2026-12-18).
     output = output.replace("।", "").replace("॥", "")
+    # URLs/domains are legit Latin in a Bangla news reply; counting them
+    # forced a full second model generation (58s Bangla news, 19 Dec).
+    output = re.sub(r"https?://\S+|www\.\S+|\b[\w-]+\.(?:com|net|org|bd|io|co)\b\S*", " ", output)
     bad = []
     for other, rng in _SCRIPT_RANGES.items():
         if other != lang:
@@ -186,7 +189,7 @@ def _strip_foreign(output, lang):
         if not tok.strip():
             keep.append(tok); continue
         core = tok.strip(".,;:!?()[]{}\"'।؟")
-        if core.upper() in _ALLOWED_LATIN or not re.search(r"[A-Za-z\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]", tok):
+        if "://" in tok or core.upper() in _ALLOWED_LATIN or not re.search(r"[A-Za-z\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]", tok):
             keep.append(tok); continue
         if script_violations(tok, lang):
             # salvage the target-script part of a mixed token, if any
@@ -207,7 +210,8 @@ def enforce_script(output, lang, regenerate=None):
                    "no Devanagari letters",
              "hi": "Hindi in Devanagari script only — no Latin/Roman words",
              "bn": "Bangla in Bengali script only — no Latin/Roman words"}
-    if regenerate:
+    # Minor leaks (a name or two): strip, don't burn another generation.
+    if regenerate and len(script_violations(output, lang)) > 3:
         try:
             fixed = regenerate(
                 "Rewrite the following text in " + names[lang] + ". "

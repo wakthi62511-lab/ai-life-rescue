@@ -77,8 +77,10 @@ CATALOG = [
      "model_env": "KILO_MODEL",
      # meta/muse-ember-1.1:free removed 2026-12-18: Kilo returns 404
      # "model does not exist" — listing it as available was a lie.
-     "models": ["nvidia/nemotron-3.5-lightning:free", "kilo-auto/free",
-                "z-ai/glm-5.3:free",
+     # lightning removed 19 Dec: reasoning eats all max_tokens -> empty
+     # content. glm-5.3 removed: Kilo 404. Verified live 19 Dec instead:
+     "models": ["kilo-auto/free", "nvidia/nemotron-3.5-super-vl:free",
+                "upstage/solar-mini-4-5-free",
                 "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
      "note": ("Free no-key fallback via Kilo Gateway ':free' models only; "
               "each model has its own rate bucket, so the chain tries "
@@ -276,46 +278,67 @@ def _headers(e):
     return h
 
 _SESSION=requests.Session(); _FAIL={}; _LOCK=threading.Lock()
-def _one(prompt,e,mname,timeout):
+# Interleave providers: racing 3 Kilo models at once burned 3x free quota
+# per reply -> 429 on all -> 90s breaker on every Kilo model -> app dead
+# after ~2 chats (19 Dec). Hedge instead: start one, add next only if
+# slow. Pollinations last (45s-apart limit), 550B model late (slow).
+_PREF=[("kilo","kilo-auto/free"),("kilo","nvidia/nemotron-3.5-super-vl:free"),
+ ("kilo","upstage/solar-mini-4-5-free"),("ovh","gpt-oss-20b"),
+ ("kilo","nvidia/nemotron-3-ultra-550b-a55b:free"),("ovh","Qwen3.5-9B"),
+ ("kilo","openrouter/free"),("ovh","Mistral-Small-3.2-24B-Instruct-2506"),
+ ("ovh","Meta-Llama-3_3-70B-Instruct"),("ovh","gpt-oss-120b"),
+ ("ovh","DeepSeek-V4.1-Flash-1017"),("pollinations","openai-fast")]
+def _ordered(targets):
+    rank={k:i for i,k in enumerate(_PREF)}
+    return sorted(targets,key=lambda t:rank.get((t[0]["id"],t[1]),50))
+def _one(prompt,e,mname,timeout,max_tokens=550):
     key=(e["id"],mname)
     with _LOCK:
         if _FAIL.get(key,0)>time.time(): raise RuntimeError("circuit open "+str(key))
     try:
         r=_SESSION.post(f"{e['base_url']}{e['chat_path']}",headers=_headers(e),
-            json={"model":mname,"messages":system_messages(prompt),"max_tokens":900,"temperature":0.4},
+            json={"model":mname,"messages":system_messages(prompt),"max_tokens":max_tokens,"temperature":0.4},
             timeout=(5,timeout))
         r.raise_for_status(); text=(r.json()["choices"][0]["message"]["content"] or "").strip()
         _check_limit_text(text,e["id"])
         if not text: raise RuntimeError("empty reply")
+        with _LOCK: _FAIL.pop(key,None)
         return text,e["id"],mname
-    except Exception:
-        with _LOCK: _FAIL[key]=time.time()+90
+    except Exception as err:
+        code=getattr(getattr(err,"response",None),"status_code",None)
+        cool=3600 if code==404 else 20  # was 90s: one 429 burst killed app
+        with _LOCK: _FAIL[key]=time.time()+cool
         raise
-def generate_detailed(prompt, timeout=None, now=None, model=None):
-    """Fast race: first 3 targets in parallel, 25s each, 40s total cap.
-    Sequential chain caused 60s+ waits when first free model hung."""
-    timeout=min(timeout or float(os.environ.get("MODEL_TIMEOUT","25")),25)
+def generate_detailed(prompt, timeout=None, now=None, model=None, max_tokens=550):
+    """Hedged failover, 18s total cap: first target alone, next added
+    every 4s only while waiting. Fast when healthy (1 quota unit),
+    still escapes a hung/429 model in seconds."""
+    timeout=min(timeout or float(os.environ.get("MODEL_TIMEOUT","20")),20)
     targets=_targets(model,now)
     if not targets: return None,None,None
-    # selected model: try it alone first briefly, then race rest
-    last=None; deadline=time.time()+40
-    for chunk in [targets[:3],targets[3:6],targets[6:]]:
-        if not chunk or time.time()>=deadline: break
-        ex=ThreadPoolExecutor(max_workers=len(chunk))
-        futs=[ex.submit(_one,prompt,e,m,min(timeout,max(5,deadline-time.time()))) for e,m in chunk]
-        try:
-            for f in as_completed(futs,timeout=max(1,deadline-time.time())):
-                try: return f.result()
-                except Exception as err: last=err
-        except Exception as err: last=err
-        finally: ex.shutdown(wait=False,cancel_futures=True)
+    if not model or model=="auto": targets=_ordered(targets)
+    deadline=time.time()+18; last=None; idx=0; futs={}
+    ex=ThreadPoolExecutor(max_workers=4)
+    try:
+        while time.time()<deadline:
+            while idx<len(targets) and len(futs)<1+int((18-(deadline-time.time()))//3) and len(futs)<4:
+                e,m=targets[idx]; idx+=1
+                futs[ex.submit(_one,prompt,e,m,min(timeout,max(5,deadline-time.time())),max_tokens)]=True
+            if not futs: break
+            try:
+                for f in as_completed(list(futs),timeout=min(3,max(1,deadline-time.time()))):
+                    futs.pop(f,None)
+                    try: return f.result()
+                    except Exception as err: last=err
+            except Exception as err: last=err  # hedge tick: loop adds next
+            if idx>=len(targets) and not futs: break
+    finally: ex.shutdown(wait=False,cancel_futures=True)
     if last: raise last
     return None,None,None
 
 
-def generate(prompt, timeout=None, now=None, model=None):
-    """Reply text only (see generate_detailed for provider/model used)."""
-    return generate_detailed(prompt, timeout=timeout, now=now, model=model)[0]
+def generate(prompt, timeout=None, now=None, model=None, max_tokens=550):
+    return generate_detailed(prompt, timeout=timeout, now=now, model=model, max_tokens=max_tokens)[0]
 
 
 def generate_stream(prompt, timeout=None, now=None, model=None):

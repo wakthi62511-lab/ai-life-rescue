@@ -188,7 +188,7 @@ def _ddg_html(query, max_n):
 
 
 def _google_news(query, max_n):
-    bn = bool(re.search(r"[\u0980-\u09FF]", query or ""))
+    bn = bool(re.search(r"[\u0980-\u09FF]|\b(bangladesh|dhaka)\b", query or "", re.I))
     loc = "hl=bn&gl=BD&ceid=BD:bn" if bn else "hl=en-US&gl=US&ceid=US:en"
     r = safe_request("GET", "https://news.google.com/rss/search?q=" + quote_plus(query) + "&" + loc,
                      timeout=5, headers=UA)
@@ -859,3 +859,27 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
             "summary": ("Insufficient evidence — only %d valid fetched source(s); "
                         "at least 3 are required, so no conclusion is drawn." % fetched)
                        if insufficient else None}
+
+
+def quick_sources(query, max_n=3):
+    """Chat-speed sources: Google News RSS first (real headlines, ~1s),
+    snippet-only, NO page fetching. Deep research_live fetching 8 pages
+    made Bangla news 12s search + slow model = 58s (19 Dec)."""
+    variants = expand_query(query) or [query]
+    for v in variants:
+        try:
+            out = _google_news(v, max_n + 2)
+        except Exception:
+            out = []
+        out = [r for r in _dedupe(out, max_n + 2)
+               if "wikipedia.org" not in r["url"] and "britannica.com" not in r["url"]]
+        if out:
+            return [{"title": r["title"], "url": r["url"],
+                     "excerpt": r["snippet"], "snippet": r["snippet"]} for r in out[:max_n]]
+    try:
+        results, _ = search_web(variants[0], max_n + 2, merge=False)
+    except Exception:
+        return []
+    results = [r for r in results if "wikipedia.org" not in r["url"]]
+    return [{"title": r["title"], "url": r["url"], "excerpt": r["snippet"],
+             "snippet": r["snippet"]} for r in results[:max_n]]
