@@ -550,7 +550,10 @@ def fetch_source(result, getter=None):
     return src
 
 
-STOP = {"the","a","an","and","or","of","to","in","on","for","with","what","how","why","when","latest","news","show","me","about","is","are","from","this","that"}
+STOP = {"the","a","an","and","or","of","to","in","on","for","with","what","how","why","when","latest","news","show","me","about","is","are","from","this","that",
+        # Banglish function words (24 Dec: "Bangladesh e CV bananor niyom"
+        # searched literally and returned generic Bangladesh country pages)
+        "e","er","te","ke","ta","ti","jonno","kore","hobe","chai","dorkar","kivabe","kemon","ache","ase","niye","theke","diye"}
 # Small deterministic Bangla/Banglish -> English research-term map so a Bangla
 # query can still match English source pages (not translation, keyword only).
 BN_TERMS = {"গবেষণা":"research","কৃত্রিম":"artificial","বুদ্ধিমত্তা":"intelligence","প্রযুক্তি":"technology",
@@ -568,7 +571,15 @@ BN_TERMS = {"গবেষণা":"research","কৃত্রিম":"artificial"
  "ajker":"today","aj":"today","bangladesh":"Bangladesh","dhaka":"Dhaka",
  "abohawa":"weather","dam":"price","cricket":"cricket","nirbachon":"election",
  "dollar":"dollar","sona":"gold","chakri":"job","bazar":"market","khela":"sports",
- "sorkar":"government","brishti":"rain","folafol":"result"}
+ "sorkar":"government","brishti":"rain","folafol":"result",
+ # 24 Dec how-to/job intent (Banglish + Bangla script)
+ "banano":"make","bananor":"make","banate":"make","banabo":"make","banai":"make",
+ "niyom":"guide","niyam":"guide","lekhar":"write","likhte":"write","likha":"write",
+ "chakrir":"job","chakri":"job","abedon":"application","format":"format",
+ "resume":"resume","shikha":"learn","shikhte":"learn","tutorial":"guide",
+ "বানানো":"make","বানানোর":"make","বানাতে":"make","বানাবো":"make",
+ "নিয়ম":"guide","লেখার":"write","লিখতে":"write","সিভি":"cv","রিজুমে":"resume",
+ "চাকরির":"job","আবেদন":"application","ফরম্যাট":"format","শিখতে":"learn"}
 
 _BN_SUFFIXES = ("গুলোর","গুলো","দের","ের","তে","কে","য়","র","ে")
 def _bn_lookup(w):
@@ -607,7 +618,18 @@ SYNONYMS = {"ai": ["ai", "artificial intelligence", "chatgpt", "gpt", "gemini", 
             "announcement": ["announcement", "announced", "news", "release", "launch"],
             "latest": ["latest", "new", "announced", "release", "update"],
             "model": ["model", "gpt", "llm", "chatbot"],
-            "december": ["december", "dec"], "january": ["january", "jan"]}
+            "december": ["december", "dec"], "january": ["january", "jan"],
+            # 24 Dec: CV/how-to synonym groups so a real CV guide matches
+            # the mapped terms and a generic country page does not.
+            "cv": ["cv", "resume", "curriculum vitae"],
+            "resume": ["resume", "cv", "curriculum vitae"],
+            "make": ["make", "write", "create", "prepare", "writing"],
+            "write": ["write", "writing", "make", "create", "prepare"],
+            "guide": ["guide", "rules", "format", "tips", "how", "নিয়ম"],
+            "format": ["format", "template", "example", "sample", "guide"],
+            "job": ["job", "career", "employment", "চাকরি"],
+            "application": ["application", "apply", "আবেদন"],
+            "learn": ["learn", "tutorial", "guide", "course"]}
 def _relevant(query, title, excerpt):
     # v10.1: synonym groups (ai~artificial intelligence, news~announcement)
     # and a month+year date counts as ONE evidence group, so a dated AI
@@ -619,10 +641,14 @@ def _relevant(query, title, excerpt):
     if not terms:
         return True, []
     hay = " " + (title + " " + excerpt).lower() + " "
-    # Proper-noun terms (Bangladesh/Dhaka from BN map) are REQUIRED:
-    # generic pages containing only 'news/today' are not relevant.
+    # Proper-noun terms (Bangladesh/Dhaka from BN map) are REQUIRED for
+    # news-style queries: generic pages containing only 'news/today' are
+    # not relevant. BUT a core-topic hit satisfies it (24 Dec live proof:
+    # Purdue/Indeed CV guides fetched fine, then were rejected only for
+    # not literally saying "Bangladesh" — fetched count stayed 0).
     required = [t.lower() for t in terms if t[:1].isupper()]
-    if required and not any(re.search(r"\b" + re.escape(r) + r"\b", hay) for r in required):
+    if (required and not _core_hits(query, title, excerpt)
+            and not any(re.search(r"\b" + re.escape(r) + r"\b", hay) for r in required)):
         return False, []
     hits, date_terms = [], []
     for t in terms:
@@ -638,11 +664,73 @@ def _relevant(query, title, excerpt):
     groups = len([t for t in terms if t not in date_terms]) + (1 if date_terms else 0)
     return len(hits) >= min(2, groups), hits
 
+
+_HOWTO_RAW = ("banano","bananor","banate","banabo","niyom","niyam","kivabe",
+              "lekhar","likhte","shikhte","tutorial","how to","বানানো",
+              "বানানোর","নিয়ম","লেখার","কীভাবে","কিভাবে","শিখতে")
+_NEWS_RAW = ("news","khobor","ajker","today","latest","খবর","আজকের","সর্বশেষ")
+_PLACE_TERMS = {"bangladesh","dhaka","বাংলাদেশ","ঢাকা"}
+_GENERIC_TERMS = {"make","write","guide","format","learn","how","what","news",
+                  "today","latest","now","official","website","site"}
+
+def _is_howto(query):
+    low = " " + (query or "").lower() + " "
+    if any(n in low for n in _NEWS_RAW):
+        return False  # news intent keeps the news expansion path
+    return any(h in low for h in _HOWTO_RAW)
+
+def _core_terms(query):
+    """Topic terms that a relevant source MUST mention (place/news/how-to
+    filler excluded). 'Bangladesh e CV bananor niyom' -> [cv]; a generic
+    Bangladesh country page has no core hit and is filtered pre-fetch."""
+    out = []
+    for t in _terms(query):
+        tl = t.lower()
+        if tl in _PLACE_TERMS or tl in _GENERIC_TERMS or re.fullmatch(r"(19|20)\d\d", tl):
+            continue
+        if tl not in out:
+            out.append(tl)
+    return out
+
+def _core_hits(query, title, snippet, url=""):
+    hay = " " + (title + " " + snippet + " " + url).lower() + " "
+    return [t for t in _core_terms(query)
+            if any(re.search(r"\b" + re.escape(v) + r"\b", hay)
+                   for v in SYNONYMS.get(t, [t]))]
+
+def _howto_variants(query):
+    """Targeted search phrasings for Bangla/Banglish how-to intent.
+    'Bangladesh e CV bananor niyom' ->
+      how to write cv Bangladesh format guide /
+      cv format Bangladesh job application /
+      সিভি লেখার নিয়ম বাংলাদেশ / original"""
+    q = re.sub(r"\s+", " ", (query or "")).strip()
+    terms = _terms(q)
+    place = "Bangladesh" if any(t.lower() in _PLACE_TERMS for t in terms) else ""
+    topic_terms = [t for t in terms
+                   if t.lower() not in _PLACE_TERMS and t.lower() not in _GENERIC_TERMS
+                   and not re.search(r"[\u0980-\u09FF]", t)]
+    topic = " ".join(dict.fromkeys(topic_terms)) or english_query(q) or q
+    out = [f"how to write {topic} {place} format guide".replace("  ", " ").strip()]
+    if any(t in topic_terms for t in ("cv", "resume", "job")):
+        out.append(f"{topic} format {place} job application".replace("  ", " ").strip())
+        out.append("সিভি লেখার নিয়ম বাংলাদেশ" if place else "সিভি লেখার নিয়ম")
+    else:
+        out.append(f"{topic} guide {place}".replace("  ", " ").strip())
+        out.append(f"{topic} {place} example template".replace("  ", " ").strip())
+    if q and q not in out:
+        out.append(q)  # original phrasing last, never first for how-to
+    return list(dict.fromkeys(out))[:4]
+
 def expand_query(query):
     """v10.1 deterministic query variants for generic/news queries.
     Original first; synonyms + announcement/release phrasing after."""
     q = re.sub(r"\s+", " ", (query or "")).strip()
     if not q: return []
+    if _is_howto(q):
+        # 24 Dec defect: how-to queries got "announcement/release/news"
+        # variants and returned generic country pages. Targeted instead.
+        return _howto_variants(q)
     if re.search(r"[\u0980-\u09FF]", q):
         eng = english_query(q)
         # English variant FIRST: Bing/DDG return garbage for raw Bangla
@@ -681,6 +769,10 @@ def _candidate_rank(query, r):
     if re.search(r"/(news|blog|article|index|post|story|20\d\d)/", path): score += 3
     ok, hits = _relevant(query, r.get("title", ""), r.get("snippet", ""))
     score += 2 * len(hits)
+    core = _core_hits(query, r.get("title", ""), r.get("snippet", ""), url)
+    score += 6 * len(core)
+    if _core_terms(query) and not core:
+        score -= 8  # generic place/topic page: fetch budget goes elsewhere
     return -score
 
 
@@ -734,6 +826,19 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
 
     def process(candidates):
         nonlocal fetch_attempts
+        # 24 Dec: drop candidates whose title/snippet/URL mention no core
+        # topic term BEFORE fetching (generic Bangladesh pages burned the
+        # whole fetch budget; 0 relevant pages were ever fetched).
+        _kept=[]
+        for r in candidates:
+            if (not r.get("direct") and _core_terms(query)
+                    and not _core_hits(query, r.get("title",""), r.get("snippet",""), r.get("url",""))):
+                rejected.append({"url": r.get("url",""), "title": r.get("title",""),
+                                 "reason": "irrelevant pre-fetch: no core query term "
+                                           + "/".join(_core_terms(query)) + " in title/snippet"})
+                continue
+            _kept.append(r)
+        candidates=_kept
         _sorted=sorted(candidates, key=lambda r: _candidate_rank(query, r))
         _pref={}
         try:
