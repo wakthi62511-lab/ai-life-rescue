@@ -361,17 +361,90 @@ def _ordered(targets):
     # interleaved by _PREF so one IP-limited provider is not hammered.
     return sorted(targets,key=lambda t:(0,cat[t[0]["id"]]) if t[0]["key_set"]
                   else (1,rank.get((t[0]["id"],t[1]),50)))
+
+# --- 24 Dec truncation fix -------------------------------------------------
+# Live defect: Bangla CV reply ended mid-word ("সহজ ফ"). Root cause: chat
+# passed max_tokens=550 (Bangla script is token-heavy, ~2-3x English) and
+# _one ignored finish_reason, so a length cut was shown as a complete reply.
+_NONLATIN = re.compile(r"[\u0980-\u09FF\u0900-\u097F\u0600-\u06FF]")
+_TERMINAL = ".!?।…:;\"')]}»”’`*>"
+
+def _effective_max_tokens(prompt, requested):
+    """Token floor: Bangla/Hindi/Urdu replies need far more tokens than
+    English for the same length. max_tokens is a cap, not usage — the
+    model still stops naturally, so a higher floor costs nothing on
+    short replies and prevents mid-word cuts on normal ones."""
+    try:
+        req = int(requested or 550)
+    except Exception:
+        req = 550
+    floor = 900 if _NONLATIN.search(prompt or "") else 700
+    return max(req, floor)
+
+def _looks_truncated(text, finish_reason=None):
+    """True when a reply was cut by the token limit: provider says
+    finish_reason=length, or a long reply ends mid-word with no terminal
+    punctuation (some free gateways omit finish_reason)."""
+    if (finish_reason or "").lower() in ("length", "max_tokens", "token_limit"):
+        return bool((text or "").strip())
+    t = (text or "").rstrip()
+    if len(t) < 300 or t.endswith("```"):
+        return False
+    return t[-1] not in _TERMINAL and (t[-1].isalnum() or "\u0980" <= t[-1] <= "\u09FF")
+
+def _join_continuation(partial, cont):
+    """Join a continuation onto a cut reply: no space when the cut was
+    mid-word and the continuation resumes the word, single space when it
+    starts a new word/sentence, keep paragraph breaks."""
+    a, b = (partial or "").rstrip(), (cont or "").lstrip()
+    if not a:
+        return b
+    if not b:
+        return a
+    if b[0] in ".,;:!?।)]}%":
+        return a + b
+    if a[-1] not in _TERMINAL and (b[0].islower() or "\u0980" <= b[0] <= "\u09FF"):
+        return a + b  # mid-word resume, e.g. "সহজ ফ" + "রম্যাটে ..."
+    return a + ("\n" if b[:1].isdigit() or b.startswith(("-", "•")) else " ") + b
+
+def _cut_note(prompt):
+    if re.search(r"[\u0980-\u09FF]", prompt or ""):
+        return "\n\n[উত্তরটি মাঝপথে কেটে গেছে — 'আরও বলো' লিখলে বাকিটা দিচ্ছি।]"
+    return "\n\n[Reply was cut off by the provider limit — ask 'continue' for the rest.]"
+
 def _one(prompt,e,mname,timeout,max_tokens=550):
     key=(e["id"],mname)
     with _LOCK:
         if _FAIL.get(key,0)>time.time(): raise RuntimeError("circuit open "+str(key))
+    budget=_effective_max_tokens(prompt,max_tokens)
     try:
         r=_SESSION.post(f"{e['base_url']}{e['chat_path']}",headers=_headers(e),
-            json={"model":mname,"messages":system_messages(prompt),"max_tokens":max_tokens,"temperature":0.4},
+            json={"model":mname,"messages":system_messages(prompt),"max_tokens":budget,"temperature":0.4},
             timeout=(5,timeout))
-        r.raise_for_status(); text=(r.json()["choices"][0]["message"]["content"] or "").strip()
+        r.raise_for_status(); _ch=r.json()["choices"][0]
+        text=(_ch["message"]["content"] or "").strip()
         _check_limit_text(text,e["id"])
         if not text: raise RuntimeError("empty reply")
+        if _looks_truncated(text,_ch.get("finish_reason")):
+            # One auto-continue on the SAME provider/model; if that fails,
+            # say so honestly instead of showing a mid-word cut as done.
+            try:
+                _msgs=system_messages(prompt)+[
+                    {"role":"assistant","content":text},
+                    {"role":"user","content":"Continue exactly from where you stopped. "
+                     "Do not repeat anything already written. Finish the cut word/"
+                     "sentence first, then complete the answer briefly in the same language."}]
+                r2=_SESSION.post(f"{e['base_url']}{e['chat_path']}",headers=_headers(e),
+                    json={"model":mname,"messages":_msgs,"max_tokens":500,"temperature":0.4},
+                    timeout=(5,min(timeout,15)))
+                r2.raise_for_status()
+                _cont=(r2.json()["choices"][0]["message"]["content"] or "").strip()
+                _check_limit_text(_cont,e["id"])
+                text=_join_continuation(text,_cont) if _cont else text+_cut_note(prompt)
+                if _cont and _looks_truncated(text,r2.json()["choices"][0].get("finish_reason")):
+                    text+=_cut_note(prompt)
+            except Exception:
+                text+=_cut_note(prompt)
         with _LOCK: _FAIL.pop(key,None)
         return text,e["id"],mname
     except Exception as err:
@@ -429,6 +502,7 @@ def generate_stream(prompt, timeout=None, now=None, model=None):
             with _SESSION.post(f"{e['base_url']}{e['chat_path']}",
                     headers=_headers(e),
                     json={"model": mname, "stream": True,
+                          "max_tokens": _effective_max_tokens(prompt, 900),
                           "messages": system_messages(prompt)},
                     stream=True, timeout=(5, timeout)) as r:
                 r.raise_for_status()
