@@ -34,6 +34,10 @@ OFFICIAL = {
     "whatsapp.com", "www.whatsapp.com", "meta.com", "www.meta.com",
     "microsoft.com", "www.microsoft.com", "apple.com", "www.apple.com",
     "paypal.com", "www.paypal.com", "amazon.com", "www.amazon.com",
+    # Bangladesh mobile money (official sites verified 2026-12-24):
+    # bKash = bkash.com, Nagad = nagad.com.bd. Without these the real
+    # sites were flagged "not bkash's official domain" (+25).
+    "bkash.com", "www.bkash.com", "nagad.com.bd", "www.nagad.com.bd",
 }
 BRANDS = ["google", "gmail", "facebook", "instagram", "whatsapp", "youtube",
           "microsoft", "apple", "paypal", "amazon", "bkash", "nagad", "meta"]
@@ -59,6 +63,31 @@ TEXT_SIGNALS = [
      15, "Bank/mobile-money verification pressure."),
     (r"\b(click (here|the link)|login (here|now)|verify now)\b",
      10, "Pushes you to click/login through their link."),
+    # --- Bangla / Banglish (2026-12-24): the audience's real bKash/Nagad
+    # scams arrive in Bangla/Banglish, and every pattern above is English
+    # \b-regex, so those messages scored 0 = "No scam signals detected".
+    # No \b around Bangla alternatives (combining marks break boundaries);
+    # bare দিন ("day") only counts with কোডটা/পিনটা/OTP-টা phrasing.
+    (r"(?:\botp\b|\bpin\b|\bcode\b|কোড|পিন).{0,30}(?:পাঠান|পাঠাও|বলুন|বলো|\bpathan\b|\bpathao\b|\bbolun\b|\bbolen\b)"
+     r"|(?:কোডটা|কোডটি|পিনটা|\botp\s*টা\b|\b(?:otp|pin|code)\s*ta\b).{0,20}(?:দিন|\bdin\b)"
+     r"|(?:পাঠান|বলুন|\bpathan\b|\bbolun\b).{0,30}(?:\botp\b|\bpin\b|\bcode\b|কোড|পিন)",
+     35, "Asks you to share an OTP/code/PIN — বিকাশ/নগদ কখনো OTP বা PIN চায় না, কাউকে দেবেন না।"),
+    (r"(?:পাসওয়ার্ড|\bpassword\b).{0,25}(?:পাঠান|বলুন|\bpathan\b|\bbolun\b|\bdin\b)",
+     30, "Asks for your password (Bangla/Banglish) — never share it."),
+    (r"(?:অ্যাকাউন্ট|একাউন্ট|\baccount\b).{0,25}(?:বন্ধ|ব্লক|\bbondho\b|\bblock\b|\bblok\b)"
+     r"|বন্ধ হয়ে যাবে|ব্লক হয়ে যাবে|\bbondho hoye jabe\b|\bblock hoye jabe\b"
+     r"|তাড়াতাড়ি|এখনই|\btaratari\b|\btaratary\b|\bekhoni\b",
+     15, "Urgency/threat pressure in Bangla/Banglish ('অ্যাকাউন্ট বন্ধ হয়ে যাবে, তাড়াতাড়ি…')."),
+    (r"(?:বিকাশ|নগদ|\bbkash\b|\bnagad\b).{0,30}(?:ভেরিফাই|আপডেট|বন্ধ|ব্লক|\bverify\b|\bupdate\b|\bkyc\b|\bbondho\b|\bblock\b)",
+     15, "bKash/Nagad verification or account-block pressure — check only inside the official app."),
+    (r"(?:টাকা|\btaka\b).{0,20}(?:পাঠান|পাঠাও|\bpathan\b|\bpathao\b)"
+     r"|(?:ফি|চার্জ).{0,15}(?:দিন|পাঠান)|\b(?:fee|charge)\b.{0,15}\b(?:din|pathan)\b",
+     20, "Asks you to send money / pay a fee (Bangla/Banglish) — verify by calling the person's known number first."),
+    (r"লটারি|পুরস্কার|জিতেছেন|জিতছেন|\blottery\b|\bpurushkar\b|\bpuraskar\b|\bjitechen\b|\bjitsen\b",
+     20, "Prize/lottery claim in Bangla/Banglish — real prizes never ask for a fee or OTP first."),
+    (r"ক্লিক করুন|ক্লিক করো|লিংকে ঢুক|লিংকে ক্লিক|লগইন করুন"
+     r"|\bclick korun\b|\bclick koro\b|\blink ?e click\b|\blogin korun\b",
+     10, "Pushes you to click/login through their link (Bangla/Banglish)."),
 ]
 
 
@@ -72,6 +101,24 @@ def scam_check(b: ScamIn):
     text = (b.text or "")[:5000]
     urls = [b.url.strip()] if b.url.strip() else []
     urls += re.findall(r"https?://[^\s<>'\"]+", text)
+    # Scam SMS/WhatsApp links usually have NO scheme ("bkash-verify.xyz/login",
+    # "www.bkash-login.top") and the frontend sends only text, so scheme-less
+    # domains were never parsed as URLs at all (2026-12-24). The lookbehind
+    # keeps emails (info@nagad.com.bd) and the domain inside an https:// URL
+    # from double-matching.
+    urls += re.findall(r"www\.[^\s<>'\"]+", text, flags=re.I)
+    urls += re.findall(
+        r"(?<![\w@./-])(?:[a-z0-9-]+\.)+(?:com|net|org|xyz|top|site|online|"
+        r"info|io|me|link|click|live|shop|store|bd)(?:/[^\s<>'\"]*)?",
+        text, flags=re.I)
+    seen, deduped = set(), []
+    for u in urls:
+        u = u.rstrip(".,;:!?)]}'\"")
+        key = re.sub(r"^https?://", "", u.lower())
+        key = key[4:] if key.startswith("www.") else key
+        if u and key not in seen:
+            seen.add(key); deduped.append(u)
+    urls = deduped
     score, signals = 0, []
     low = text.lower()
     for pattern, pts, msg in TEXT_SIGNALS:
@@ -82,7 +129,9 @@ def scam_check(b: ScamIn):
         host = (u.hostname or "").lower()
         if not host:
             continue
-        if host in OFFICIAL:
+        # Subdomains of an official domain are official too (an attacker
+        # cannot register secure.bkash.com); exact-match only flagged them.
+        if host in OFFICIAL or any(host.endswith("." + d) for d in OFFICIAL):
             signals.append(f"{host} is an official domain — still type addresses yourself instead of clicking links in messages.")
             continue
         if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
@@ -111,7 +160,7 @@ def scam_check(b: ScamIn):
     verdict = ("HIGH RISK — looks like a scam/phishing attempt" if score >= 50 else
                "SUSPICIOUS — be careful, verify through official channels" if score >= 25 else
                "No strong scam signals found — still stay careful" if score > 0 else
-               "No scam signals detected by these checks")
+               "No scam signals found by these checks — that does NOT prove it is safe")
     audit("scam_check", f"score={score}")
     return {"score": score, "verdict": verdict, "signals": signals,
             "advice": ["Do not click links or call numbers in the message.",
