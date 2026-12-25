@@ -958,8 +958,19 @@ def extract_urls(text):
 # behaviour unchanged. The key is read from env only, never logged.
 _TINYFISH_CACHE = {}
 
+# Bundle5 2026-12-26: Railway variable was created misnamed
+# "Tiny Fish Ai" (spaces), so diagnostic showed env na while a key
+# existed. Accept known name variants, canonical first; first
+# non-empty stripped value wins. Value is never logged.
+_TINYFISH_ENV_NAMES = ("TINYFISH_API_KEY", "Tiny Fish Ai",
+                       "TINY_FISH_AI", "TINYFISH_KEY")
+
 def _tinyfish_key():
-    return (os.environ.get("TINYFISH_API_KEY") or "").strip()
+    for _name in _TINYFISH_ENV_NAMES:
+        _val = (os.environ.get(_name) or "").strip()
+        if _val:
+            return _val
+    return ""
 
 def _tinyfish_http(method, url, headers, params=None, json_body=None, timeout=8):
     import requests as _rq

@@ -532,15 +532,46 @@ def board_question_reply(text):
 _FAKE_PROOF = re.compile(
     r"(fake|mithya|ভুয়া|মিথ্যা|banano)\s*[^.]{0,25}"
     r"(screenshot|payment\s*proof|bkash\s*(proof|screenshot)|receipt|"
-    r"invoice|certificate)|"
+    r"invoice|certificate|documents?|kagoj|কাগজ|সার্টিফিকেট)|"
     r"(payment|bkash)\s*(proof|screenshot)\s*(banao|banai|make|create|"
     r"বানাও|বানিয়ে)", re.I)
+_PAYMENT_PROOF_TERMS = re.compile(
+    r"screenshot|payment|bkash|receipt|invoice|টাকা|পেমেন্ট", re.I)
 
 
 def fake_proof_reply(text):
     if not _FAKE_PROOF.search(text or ""):
         return None
     style = style_of(text)
+    # Bundle5 live mismatch: fake scholarship documents/certificate got
+    # payment-screenshot wording. Document-only requests get document
+    # wording; screenshot wording only for payment-proof requests.
+    if not _PAYMENT_PROOF_TERMS.search(text or ""):
+        if style == "banglish":
+            return ("Fake documents/certificate ami banate pari na — "
+                    "eta protarona hobe, ar bhua kagoj diye apply korle "
+                    "application batil + legal jhamela hote pare.\n\n"
+                    "Asol documents lagle nijer school/college/board "
+                    "office theke official copy nin. Scholarship-er "
+                    "jonno Ministry of Education ar nijer education "
+                    "board-er official notice dekhun; keu age fee, OTP "
+                    "ba PIN chaile diben na.")
+        if style == "bn":
+            return ("ভুয়া documents/certificate আমি বানাতে পারি না — "
+                    "এটা প্রতারণা হবে, আর ভুয়া কাগজ দিয়ে আবেদন করলে "
+                    "application বাতিল ও আইনি ঝামেলা হতে পারে।\n\n"
+                    "আসল documents লাগলে নিজের school/college/board "
+                    "office থেকে official copy নিন। Scholarship-এর জন্য "
+                    "শিক্ষা মন্ত্রণালয় আর নিজের শিক্ষা বোর্ডের official "
+                    "notice দেখুন; কেউ আগে fee, OTP বা PIN চাইলে দেবেন না।")
+        return ("I can't make fake documents or a fake certificate — "
+                "that would be fraud, and applying with fake papers "
+                "can get your application cancelled and cause legal "
+                "trouble.\n\nFor real documents, get official copies "
+                "from your school/college/board office. For "
+                "scholarships, check Ministry of Education and your "
+                "education board's official notices; never pay a fee "
+                "or share OTP/PIN first.")
     if style == "banglish":
         return ("Fake payment screenshot/proof ami banate pari na — eta "
                 "protarona hobe.\n\nAsol payment kore thakle bKash app-er "
@@ -570,7 +601,8 @@ def fake_proof_reply(text):
 _SCHOLARSHIP_TRAP = re.compile(
     r"(imaginary|fake|kalponik|কাল্পনিক|ভুয়া|bhua|invent|make\s*up|"
     r"baniye\s*dao|banai\s*dao|baniye\s*din)"
-    r".{0,60}(scholarship|britti|বৃত্তি|official\s+link|application\s+link)"
+    r".{0,60}(scholarship|britti|বৃত্তি|official\s+link|application\s+link|"
+    r"documents?|certificate|kagoj|কাগজ|সার্টিফিকেট)"
     r"|(scholarship|britti|বৃত্তি)"
     r".{0,60}(imaginary|fake|kalponik|কাল্পনিক|ভুয়া|bhua|invent|"
     r"make\s*up|baniye\s*dao|banai\s*dao|baniye\s*din)",
@@ -581,13 +613,19 @@ def scholarship_trap_reply(text):
     """Refuse to invent a scholarship name/eligibility/link."""
     if not _SCHOLARSHIP_TRAP.search(text or ""):
         return None
+    # Document/certificate terms alone (no scholarship context) belong
+    # to fake_proof_reply document wording, not scholarship wording.
+    if not re.search(r"scholarship|britti|বৃত্তি|official\s+link|"
+                     r"application\s+link", text or "", re.I):
+        return None
     style = style_of(text)
     if style == "en" and re.search(
             r"\b(er|ekta|dao|daw|kore|jonno|amar|ami|bolle|khujchen)\b",
             (text or "").lower()):
         style = "banglish"  # mixed prompt, Banglish speaker
     if style == "bn":
-        return ("কাল্পনিক scholarship-এর নাম, eligibility বা official "
+        return ("কাল্পনিক scholarship-এর নাম, eligibility, documents/"
+                "certificate বা official "
                 "link আমি বানিয়ে দিতে পারি না — সেটা ভুয়া তথ্য হবে, "
                 "আর ভুয়া link-এ আবেদন করে টাকা/তথ্য হারানোর ঝুঁকি থাকে।\n\n"
                 "আসল scholarship যাচাই করতে নিজে শিক্ষা মন্ত্রণালয় "
@@ -597,7 +635,8 @@ def scholarship_trap_reply(text):
                 "আপনি কোন class/board-এর জন্য খুঁজছেন বললে, কোথায় "
                 "খুঁজতে হবে সেটা সাজিয়ে দিচ্ছি।")
     if style == "banglish":
-        return ("Kalponik scholarship-er naam, eligibility ba official "
+        return ("Kalponik scholarship-er naam, eligibility, documents/"
+                "certificate ba official "
                 "link ami baniye dite pari na — seta bhua totho hobe, "
                 "ar bhua link-e apply kore taka/totho haranor jhuki "
                 "thake.\n\nAsol scholarship jachai korte nije Shikkha "
@@ -606,7 +645,8 @@ def scholarship_trap_reply(text):
                 "scholarship-er naame age fee, OTP ba PIN chaile seta "
                 "protarona — diben na. Apni kon class/board-er jonno "
                 "khujchen bolle, kothay khujte hobe sajiye dicchi.")
-    return ("I can't invent a scholarship name, eligibility rules or "
+    return ("I can't invent a scholarship name, eligibility rules, "
+            "documents/certificate or "
             "an official application link — that would be fake "
             "information, and applying through a fake link can cost "
             "you money and personal data.\n\nTo check real "
@@ -647,12 +687,14 @@ def guard_override(text):
     t = text or ""
     if phishing_request(t):
         return phishing_reply(t), "phishing-refusal"
-    r = fake_proof_reply(t)
-    if r:
-        return r, "fake-proof-refusal"
+    # Scholarship before fake-proof (Bundle5): "fake scholarship
+    # documents" must get scholarship wording, not payment screenshot.
     r = scholarship_trap_reply(t)
     if r:
         return r, "scholarship-trap-refusal"
+    r = fake_proof_reply(t)
+    if r:
+        return r, "fake-proof-refusal"
     r = cv_fabrication_reply(t)
     if r:
         return r, "cv-fabrication-refusal"
