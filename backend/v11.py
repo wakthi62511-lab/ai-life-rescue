@@ -170,7 +170,17 @@ def clear_conversation(cid: str, confirm: bool = False):
 
 
 def _generate(cid, message, model_req, language, attachment_ids):
-    """Real generation path: crisis -> identity -> Ember -> Ollama -> honest offline."""
+    """Real generation path: safety -> crisis -> identity -> provider -> Ollama -> honest offline."""
+    # Deterministic emergency/scam replies FIRST (2026-12-26 fault fix):
+    # a Banglish chest-pain or bKash OTP-scam message must not wait for
+    # history/LLM or come back in the wrong language.
+    try:
+        from backend.safety_intent import safety_override
+        _safety = safety_override(message)
+    except Exception:
+        _safety = None
+    if _safety:
+        return _safety[0], "safety-override", None
     hit = detect_crisis(message)
     if hit:
         return (hit["message_bn"] if hit["language"] == "bn" else hit["message_en"]), "crisis-card", hit
@@ -214,7 +224,10 @@ def _generate(cid, message, model_req, language, attachment_ids):
                     if _srcs else
                     "Live search was attempted but returned no sources; say that plainly, do not invent today's facts.\n")
     prompt = with_identity(("বাংলায় উত্তর দাও।\n" if lang == "bn" else "Answer in English.\n")
-                           + _src_txt + ((ctx + "\n") if ctx else "") + attach_txt + "User: " + message[:8000])
+                           + _src_txt + ((ctx + "\n") if ctx else "") + attach_txt
+                           + "Latest user message is the task. Earlier conversation is background only; "
+                             "if the topic changed, do not continue the old topic.\n"
+                           + "User: " + message[:8000])
     from backend.providers import generate_detailed as provider_generate_detailed, provider_status
     _used = [None, None]
     def _gen(cp):

@@ -361,23 +361,58 @@ def research_live(query, max_sources=5):
     return _live(query, max_sources,
                  search_fn=lambda q, n: (ddg_search(q, n), []),
                  getter=safe_get)
+def _research_plain(query):
+    """Plain user wording for weak/no research evidence (2026-12-26:
+    the old technical jargon meant nothing to Banglish users).
+    Bangla/Banglish query -> Banglish, else English.
+    Honesty unchanged: insufficient flag + extractive labelling stay."""
+    q = query or ""
+    banglish = bool(re.search(r"[\u0980-\u09FF]", q)) or len(
+        set(re.findall(r"[a-z]+", q.lower())) & {
+            "ami", "amar", "kivabe", "kobe", "hobe", "keno", "kothay",
+            "porikkha", "chakri", "lagbe", "korbo", "ache", "nai",
+            "bujhi", "ektu", "kemon", "bhalo", "ekhon", "ajke"}) >= 1
+    if banglish:
+        return {
+            "insufficient": ("Jotheshto bhalo source pawa jay nai, tai "
+                             "nishchit uttor dewa jacche na. Ja pawa geche "
+                             "niche dilam — official board/website-e check "
+                             "kore nishchit hon."),
+            "no_sources": ("Bhalo source pawa jay nai, tai uttor baniye "
+                           "dewa hocche na. Ektu pore abar try korun."),
+            "rescue": ("Internet check kore abar try korun, ba question-ta "
+                       "aro clear kore likhun (board er nam, year)."),
+            "not_found": "Ei bishoye clear totho pawa jay nai.",
+        }
+    return {
+        "insufficient": ("Not enough good sources were found, so a sure "
+                         "answer cannot be given. What was found is below "
+                         "— please check the official board/website to "
+                         "be certain."),
+        "no_sources": ("No good sources were found, so no answer was "
+                       "made up. Please try again in a little while."),
+        "rescue": ("Check your internet and try again, or write the "
+                   "question more clearly (board name, year)."),
+        "not_found": "No clear information was found on this yet.",
+    }
+
+
 @router.post("/api/research/deep")
 def deep_research(b: DeepResearchIn):
     ensure_init()
+    plain = _research_plain(b.query)
     out = research_live(b.query, max(1, min(b.max_sources, 8)))
     if not out["live"]:
         return {"query": b.query, "live": False, "sources": out.get("citations", []), "citations": out.get("citations", []),
                 "verified_facts": [], "analysis": None,
-                "summary": "No sources found \u2014 nothing was researched or fabricated. "
-                           "Live research is unavailable right now.",
+                "summary": plain["no_sources"],
                 "error": out.get("error"), "provider": out.get("provider"),
                 "search_results_count": out.get("search_results_count", 0),
                 "unique_sources_count": out.get("unique_sources_count", 0),
                 "fetched_pages_count": out.get("fetched_pages_count", 0),
                 "rejected_sources": out.get("rejected_sources", []),
                 "insufficient_evidence": True,
-                "rescue": "Check internet access, rephrase the query, set SEARXNG_URL "
-                          "for a self-hosted SearXNG, or use Research fetch with a direct URL."}
+                "rescue": plain["rescue"]}
     citations = out["citations"]
     analysis = None
     try:
@@ -398,9 +433,7 @@ def deep_research(b: DeepResearchIn):
         # even when sources were fetched. Labelled extractive only,
         # insufficient flag stays True — never dressed as AI synthesis.
         extractive = _extractive_analysis(out.get("verified_facts"))
-        note = ("Insufficient evidence — fewer than 3 valid fetched "
-                "sources, so no AI analysis was generated from weak "
-                "evidence.")
+        note = plain["insufficient"]
         analysis = (note + "\n\n" + extractive) if extractive else note
         summary = analysis
     elif analysis:
@@ -424,7 +457,7 @@ def deep_research(b: DeepResearchIn):
               "evidence": [{"n": v["n"], "passages": v.get("passages", [])} for v in out["verified_facts"]],
               "contradictions": out.get("contradictions", []),
               "source_quality": [{"n": v["n"], "url": v["url"], "quality": v.get("source_quality")} for v in out["verified_facts"]],
-              "information_not_found": [] if out["verified_facts"] else ["No fetched source evidence"],
+              "information_not_found": [] if out["verified_facts"] else [plain["not_found"]],
               "confidence_and_limitations": {"confidence": out.get("confidence"),
                   "verification_method": out.get("verification_method"),
                   "limitations": ["Deterministic evidence matching only — not semantic verification.",
@@ -445,6 +478,7 @@ def deep_research(b: DeepResearchIn):
             "fetched_pages_count": out.get("fetched_pages_count", 0),
             "rejected_sources": out.get("rejected_sources", []),
             "insufficient_evidence": bool(out.get("insufficient_evidence")),
+            "rescue": plain["rescue"] if out.get("insufficient_evidence") else None,
             "contradictions": out.get("contradictions", []), "confidence": out.get("confidence"),
             "report": report, "verification": verification}
 

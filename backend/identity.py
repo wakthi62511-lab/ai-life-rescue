@@ -24,6 +24,15 @@ Always reply in the same language and script as the user's latest message
 in; Hindi message -> Hindi in Devanagari; Bangla -> Bangla; Banglish in Latin script -> reply in the same Banglish style, never English), unless the user
 explicitly asks for another language. This overrides any earlier generic
 "answer in English" instruction in the task text.
+Strict language rules: mirror the latest message's language and script
+exactly. Banglish (Bangla in Latin script) -> clean, natural Banglish
+only: never English, never Bangla script. Bangla script -> Bangla script.
+Broken/simple English -> simple, short English sentences. In Bangla and
+Banglish always use respectful, consistent "apni" form (apni/apnar/korun/
+korben) — never "tui", and never mix tumi/apni or tumar/tuar/apnar forms
+in one reply. Use only real, common Banglish words; never invent words.
+Keep sentences short and simple for weak-English users. Answer the latest
+message only; if the topic changed, ignore the old topic completely.
 When asked "Who are you?" in English, answer exactly: "{WHO_ARE_YOU_ANSWER}"
 When asked in another language, give that same answer faithfully in that
 language and script. Do not add a self-introduction to ordinary answers.
@@ -83,6 +92,24 @@ def identity_answer(text):
         return _IDENTITY_ANSWERS["ur" if re.search(r"[\u0600-\u06FF]", t) else "hi"]
     return WHO_ARE_YOU_ANSWER if is_identity_question(t) else None
 
+_BANGLISH_MARKERS = {"ami", "tumi", "apni", "amar", "tomar", "apnar",
+                     "kivabe", "keno", "kothay", "bolen", "bolo", "koro",
+                     "korun", "korbo", "chai", "lagbe", "dhonnobad",
+                     "assalamu", "bhai", "bananor", "niyom", "lekhar",
+                     "chakri", "abedon", "taka", "hobe", "ache", "nai",
+                     "bujhi", "janina", "ektu", "shob", "kemon", "valo",
+                     "bhalo", "ekhon", "ajke", "kalke", "betha", "kosto",
+                     "chaise", "shash", "buke", "parchi", "hocche", "kina",
+                     "karon", "kobe", "porikkha", "diben", "pathan", "dao"}
+
+
+def is_banglish(text):
+    """True when >=2 distinct Banglish markers appear (single words like
+    ki/na/to also occur in English text, so they never count alone)."""
+    words = set(re.findall(r"[a-z]+", (text or "").lower()))
+    return len(words & _BANGLISH_MARKERS) >= 2
+
+
 def language_directive(prompt):
     """Reply-language instruction from the script of the user's message.
 
@@ -101,26 +128,21 @@ def language_directive(prompt):
     lang = max(counts, key=counts.get)
     if counts[lang] < 2:
         # Banglish (Bangla in Latin script) has no script signal, so it
-        # got English replies live 2026-12-25. >=2 distinct markers =
-        # Banglish; single words (ki/na/to) also occur in English text.
-        markers = {"ami", "tumi", "apni", "amar", "tomar", "apnar", "kivabe",
-                   "keno", "kothay", "bolen", "bolo", "koro", "korun", "korbo",
-                   "chai", "lagbe", "dhonnobad", "assalamu", "bhai", "brother",
-                   "bananor", "niyom", "lekhar", "chakri", "abedon", "taka",
-                   "hobe", "ache", "nai", "bujhi", "janina", "ektu", "shob",
-                   "kemon", "valo", "bhalo", "ekhon", "ajke", "kalke"}
-        words = set(re.findall(r"[a-z]+", text.lower()))
-        if len(words & markers) >= 2:
+        # got English replies live 2026-12-25.
+        if is_banglish(text):
             return ("\nReply language: the user wrote Banglish (Bangla in "
-                    "Latin script). Reply in the same Banglish style, simple "
-                    "and clear; Bangla script is also acceptable. Do NOT "
-                    "reply in English. Ignore any earlier instruction to "
+                    "Latin script). Reply in clean, natural Banglish only — "
+                    "never English, never Bangla script. Use only real, "
+                    "common Banglish words, never invented words. Always "
+                    "respectful, consistent apni form (apni/apnar/korun); "
+                    "never tui, never mix tumi/apni in one reply. Short, "
+                    "simple sentences. Ignore any earlier instruction to "
                     "answer in English.")
         return ""
     return {
         "ur": "\nReply language: Urdu, in Urdu (Nastaliq) script only. Never mix Devanagari or Latin-script words into Urdu words. Ignore any earlier instruction to answer in English.",
         "hi": "\nReply language: Hindi, in Devanagari script only. Ignore any earlier instruction to answer in English.",
-        "bn": "\nReply language: Bangla, in Bengali script. Ignore any earlier instruction to answer in English.",
+        "bn": "\nReply language: Bangla, in Bengali script. Always respectful, consistent apni form (আপনি/আপনার/করুন); never তুই, never mix তুমি/আপনি in one reply. Short, simple sentences. Ignore any earlier instruction to answer in English.",
     }[lang]
 
 
@@ -191,12 +213,17 @@ def script_violations(output, lang):
     # URLs/domains are legit Latin in a Bangla news reply; counting them
     # forced a full second model generation (58s Bangla news, 19 Dec).
     output = re.sub(r"https?://\S+|www\.\S+|\b[\w-]+\.(?:com|net|org|bd|io|co)\b\S*", " ", output)
+    # Math tokens survive: a token carrying a digit/operator (x=5, 2x+3,
+    # a/b) is algebra, not stray Latin — stripping it deleted every x
+    # from a Bangla algebra reply (2026-12-26 fault).
+    output = re.sub(r"\S*(?:\d|[=+*/^])\S*", " ", output)
     bad = []
     for other, rng in _SCRIPT_RANGES.items():
         if other != lang:
             bad += re.findall(rf"[^\s]*[{rng}][^\s]*", output)
     for tok in re.findall(r"[A-Za-z][A-Za-z'’-]*", output):
-        if tok.upper() not in _ALLOWED_LATIN:
+        # Single-letter variables (x/y/z/n/a/b) are math, not language.
+        if len(tok) > 1 and tok.upper() not in _ALLOWED_LATIN:
             bad.append(tok)
     return bad
 
@@ -208,7 +235,11 @@ def _strip_foreign(output, lang):
         if not tok.strip():
             keep.append(tok); continue
         core = tok.strip(".,;:!?()[]{}\"'।؟")
-        if "://" in tok or core.upper() in _ALLOWED_LATIN or not re.search(r"[A-Za-z\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]", tok):
+        if ("://" in tok or core.upper() in _ALLOWED_LATIN
+                # math: single-letter variable or digit/operator token
+                or (len(core) == 1 and core.isalpha() and core.isascii())
+                or re.search(r"\d|[=+*/^]", tok)
+                or not re.search(r"[A-Za-z\u0900-\u097F\u0980-\u09FF\u0600-\u06FF]", tok)):
             keep.append(tok); continue
         if script_violations(tok, lang):
             # salvage the target-script part of a mixed token, if any
