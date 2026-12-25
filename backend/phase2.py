@@ -433,6 +433,12 @@ def deep_research(b: DeepResearchIn):
     except Exception:
         pass  # quota must never break research
     plain = _research_plain(b.query)
+    def _rej(out):
+        # Rejected sources: count + reasons only, never domains/titles
+        # presented as sources (ssc.org.na live fault).
+        return ([{"reason": r.get("reason", "rejected")}
+                 for r in out.get("rejected_sources", [])],
+                len(out.get("rejected_sources", [])))
     out = research_live(b.query, max(1, min(b.max_sources, 8)))
     if not out["live"]:
         return {"query": b.query, "live": False, "sources": out.get("citations", []), "citations": out.get("citations", []),
@@ -442,11 +448,12 @@ def deep_research(b: DeepResearchIn):
                 "search_results_count": out.get("search_results_count", 0),
                 "unique_sources_count": out.get("unique_sources_count", 0),
                 "fetched_pages_count": out.get("fetched_pages_count", 0),
-                "rejected_sources": out.get("rejected_sources", []),
+                "rejected_sources": _rej(out)[0],
+                "rejected_count": _rej(out)[1],
                 "retrieval_diagnostic": out.get("retrieval_diagnostic"),
                 "insufficient_evidence": True,
                 "rescue": plain["rescue"]}
-    citations = out["citations"]
+    citations = [c for c in out["citations"] if c.get("fetch_ok")]
     analysis = None
     try:
         analysis = ollama_generate(with_identity(
@@ -503,7 +510,7 @@ def deep_research(b: DeepResearchIn):
               "verification": verification}
     rid = uuid.uuid4().hex[:12]; c = db()
     c.execute("INSERT INTO research(id,title,notes,source,created,user_id) VALUES(?,?,?,?,?,?)", (rid, f"Deep: {b.query}", summary,
-              "; ".join(c_["url"] for c_ in citations), now(), _uid())); c.commit(); c.close()
+              "; ".join(c_["url"] for c_ in citations), now(), _uid())); c.commit(); c.close()  # accepted only
     log("deep_research", b.query)
     return {"id": rid, "query": b.query, "live": True, "summary": summary,
             "analysis": analysis, "verified_facts": out["verified_facts"],
@@ -513,7 +520,8 @@ def deep_research(b: DeepResearchIn):
             "search_results_count": out.get("search_results_count", 0),
             "unique_sources_count": out.get("unique_sources_count", 0),
             "fetched_pages_count": out.get("fetched_pages_count", 0),
-            "rejected_sources": out.get("rejected_sources", []),
+            "rejected_sources": _rej(out)[0],
+            "rejected_count": _rej(out)[1],
             "retrieval_diagnostic": out.get("retrieval_diagnostic"),
             "insufficient_evidence": bool(out.get("insufficient_evidence")),
             "rescue": plain["rescue"] if out.get("insufficient_evidence") else None,
@@ -690,6 +698,21 @@ def builder_preview(path: str):
         "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'self'",
         "X-Frame-Options": "SAMEORIGIN",
         "X-Content-Type-Options": "nosniff"})
+@router.get("/emergency.html")
+@router.get("/static/emergency.html")
+def emergency_page():
+    # Bundle4 live fault: /emergency.html 404 {"detail":"Not Found"}
+    # though frontend/emergency.html shipped and SW caches
+    # /static/emergency.html (addAll fails whole install on 404).
+    # phase2 router is included by main.py, so serve it here — no
+    # main.py edit needed. Public, no auth: 999 must work logged out.
+    f = ROOT / "frontend" / "emergency.html"
+    if not f.is_file():
+        raise HTTPException(404, "emergency page not found")
+    return FileResponse(f, media_type="text/html", headers={
+        "Cache-Control": "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff"})
+
 @router.get("/api/builder/sites")
 def list_sites():
     ensure_init(); c = db(); rows = [dict(r) for r in c.execute("SELECT id,name,path,created FROM sites WHERE user_id=? ORDER BY created DESC", (_uid(),))]

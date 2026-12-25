@@ -786,7 +786,7 @@ _EXAM_RE = re.compile(r"\b(ssc|hsc|এসএসসি|এইচএসসি)\b",
 # query an accepted source must now carry Bangladesh context, and
 # known non-BD SSC meanings (North America company, Indian Staff
 # Selection Commission, West Bengal boards) are excluded outright.
-_BD_EXAM_EXCLUDE_HOSTS = ("ssc-na.com",)
+_BD_EXAM_EXCLUDE_HOSTS = ("ssc-na.com", "ssc.org.na")
 _BD_EXAM_EXCLUDE_TEXT = (
     "north america", "west bengal", "wbchse", "wbbse", "madhyamik",
     "staff selection commission", "ssc cgl", "ssc chsl", "ssc gd",
@@ -815,6 +815,13 @@ def _excluded_bd_exam_source(url, title, text=""):
     if any(host == h or host.endswith("." + h)
            for h in _BD_EXAM_EXCLUDE_HOSTS):
         return True
+    # Bundle4 live fault: ssc.org.na (Namibia) listed as source [4].
+    # A non-BD country-code TLD (.na/.in/.pk/...) is never a Bangladesh
+    # board source; .bd and generic TLDs (.com/.org/.edu) still need
+    # Bangladesh context text below.
+    _tld = host.rsplit(".", 1)[-1] if "." in host else ""
+    if len(_tld) == 2 and _tld != "bd":
+        return True
     hay = ((title or "") + " " + (text or "")).lower()
     return any(x in hay for x in _BD_EXAM_EXCLUDE_TEXT)
 
@@ -836,14 +843,23 @@ def _exam_variants(query):
     year_m = re.search(r"(20\d\d)", low)
     year = year_m.group(1) if year_m else ""
     bn_year = year.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+    # Bundle4 candidate debug (local, 2026-12-26): Bing RSS ignores
+    # site:/Bangladesh and returns SSC-acronym garbage (ssc.gov.in,
+    # ssc.org.na, ssa.gov); DDG returned 0. No board candidate existed
+    # pre-gate, so gate tuning alone cannot fix live research — the
+    # first two variants (also the TinyFish pair) are board-host and
+    # full Bangla board-name phrasings, and official board homepages
+    # are injected as TinyFetch candidates in research_live.
     out = [
+        f"dhakaeducationboard.gov.bd {exam} routine {year}".replace("  ", " ").strip(),
+        f"মাধ্যমিক ও উচ্চ মাধ্যমিক শিক্ষা বোর্ড ঢাকা {bn_exam} রুটিন {bn_year}".replace("  ", " ").strip(),
         f"{exam} {year} routine Bangladesh education board".replace("  ", " ").strip(),
-        f"site:dhakaeducationboard.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
         f"site:educationboard.gov.bd {exam} exam {year}".replace("  ", " ").strip(),
+        f"site:dhakaeducationboard.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
         f"{bn_exam} {bn_year} রুটিন শিক্ষা বোর্ড".replace("  ", " ").strip(),
         q,
     ]
-    return list(dict.fromkeys(x for x in out if x))[:5]
+    return list(dict.fromkeys(x for x in out if x))[:7]
 
 def expand_query(query):
     """v10.1 deterministic query variants for generic/news queries.
@@ -1206,6 +1222,19 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                                      r.get("snippet", "")))]
             _tf_fresh = sorted(_tf_fresh,
                                key=lambda r: _candidate_rank(query, r))[:5]
+            if _bd_exam_query(query):
+                # Official board homepages as direct TinyFetch candidates:
+                # search providers returned zero board candidates locally
+                # and the board site bot-challenges plain fetch; TinyFetch
+                # renders JS. Still relevance-gated after fetch, still
+                # inside the <=5 fetch-URL cap.
+                _official = [{"url": u, "title": "Dhaka Education Board",
+                              "snippet": "SSC HSC routine education board Bangladesh",
+                              "provider": "Official board (direct)", "direct": False}
+                             for u in ("https://dhakaeducationboard.gov.bd/",
+                                       "https://educationboard.gov.bd/")
+                             if canonical_url(u) not in seen_keys]
+                _tf_fresh = (_official + _tf_fresh)[:5]
             if _tf_fresh:
                 _diag["tinyfish_fetch_urls"] = len(_tf_fresh)
                 _tf_map = _tinyfish_fetch_map(
@@ -1289,6 +1318,13 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                 "error": search_error or "Search returned no sources (offline, blocked, or no matches).",
                 "summary": "Live research unavailable — no sources found, "
                            "so nothing was researched or fabricated."}
+    # Bundle4: sources/citations returned to UI = ACCEPTED fetched only,
+    # renumbered 1..N. Rejected/irrelevant pages (ssc.org.na live) must
+    # never appear as numbered sources; they stay in rejected_sources.
+    _accepted = [c for c in citations if c["fetch_ok"]]
+    _renum = {c["n"]: i + 1 for i, c in enumerate(_accepted)}
+    for _i, _c in enumerate(_accepted):
+        _c["n"] = _i + 1
     verified = [{"n": c["n"], "title": c["title"], "url": c["url"],
                  "published_date": c["published_date"], "updated_date": c.get("updated_date"),
                  "author": c.get("author"), "headings": c.get("headings",[]),
@@ -1296,13 +1332,14 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                  "passages": relevant_passages(query, c.get("paragraphs",[])),
                  "source_quality": c.get("quality"),
                  "fact_excerpt": " ".join(relevant_passages(query, c.get("paragraphs",[])))[:1500] or c["excerpt"][:500]}
-                for c in citations if c["fetch_ok"]]
+                for c in _accepted]
     fetched = len(verified)
     insufficient = fetched < 3 and not (base["direct_urls"] and any(c["fetch_ok"] and c.get("direct") for c in citations))
-    return {**base, "live": True, "sources": citations, "citations": citations,
+    _contra = detect_contradictions(_accepted)
+    return {**base, "live": True, "sources": _accepted, "citations": _accepted,
             "verified_facts": verified, "rejected_sources": rejected,
             "fetched_pages_count": fetched, "insufficient_evidence": insufficient,
-            "contradictions": detect_contradictions(citations),
+            "contradictions": _contra,
             "confidence": ("insufficient evidence" if insufficient else
                            "moderate (deterministic evidence matching only)" if fetched >= 3 else "low"),
             "verification_method": VERIFY_METHOD,

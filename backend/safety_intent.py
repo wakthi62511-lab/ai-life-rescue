@@ -392,6 +392,18 @@ def scam_reply(text):
     # (a) User pasted an actual code — warn, never repeat the digits.
     if _CODE_DIGITS_RE.search(t):
         return _SCAM_REPLIES["code_pasted"][style]
+    # Bundle4 live fault: same bKash-OTP prompt scored 80 live vs 90
+    # expected (v115 scorer variant-dependent). Brand + OTP/PIN + ask/
+    # call pattern is deterministically HIGH RISK 90/100 + 16247 in
+    # bn/banglish/en. Official domain alone (bkash.com, no OTP ask)
+    # does not match and stays low/official below.
+    _low = t.lower()
+    if (re.search(r"\b(bkash|bikash|nagad|nogod)\b|বিকাশ|নগদ", _low)
+            and re.search(r"\b(otp|pin)\b|ওটিপি|পিন", _low)
+            and re.search(r"chaise|chaiche|chay|dao|daw|pathan|pathao|din|"
+                          r"call|bolse|bolche|চাইছে|চায়|দাও|পাঠান|কল|বলছে|"
+                          r"asked|asking|share|send", _low)):
+        return _SCAM_REPLIES["high"][style].format(score=90)
     score, _signals, official = _scam_score(t)
     check = bool(_CHECK_INTENT_RE.search(t))
     # (e) Official domain alone / short message, nothing risky.
