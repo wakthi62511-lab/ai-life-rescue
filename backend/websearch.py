@@ -14,6 +14,7 @@ says live research is unavailable and contains zero citations.
 """
 import html as htmlmod
 import json
+import logging
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -24,6 +25,8 @@ import requests, threading, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from backend.hardening import safe_get, safe_request
+
+logger = logging.getLogger("ai_life_rescue.research")
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Life-Rescue/10"}
 
@@ -657,7 +660,7 @@ SYNONYMS = {"ai": ["ai", "artificial intelligence", "chatgpt", "gpt", "gemini", 
             "bangladesh": ["bangladesh", "বাংলাদেশ"],
             "dhaka": ["dhaka", "ঢাকা"],
             "board": ["board", "বোর্ড"], "routine": ["routine", "রুটিন"]}
-def _relevant(query, title, excerpt):
+def _relevant(query, title, excerpt, url=""):
     # v10.1: synonym groups (ai~artificial intelligence, news~announcement)
     # and a month+year date counts as ONE evidence group, so a dated AI
     # article is relevant while an undated homepage still is not.
@@ -673,6 +676,14 @@ def _relevant(query, title, excerpt):
     if not terms:
         return True, []
     hay = " " + _norm_digits((title or "") + " " + (excerpt or "")).lower() + " "
+    if _bd_exam_query(query):
+        # Accepted BD board-exam source MUST carry Bangladesh context;
+        # ssc/exam word hits alone (SSC North America, Indian SSC)
+        # are not evidence for a Bangladesh SSC/HSC question.
+        if _excluded_bd_exam_source(url, title, excerpt):
+            return False, []
+        if not _bd_context(url, title, excerpt):
+            return False, []
     # Proper-noun terms (Bangladesh/Dhaka from BN map) are REQUIRED for
     # news-style queries: generic pages containing only 'news/today' are
     # not relevant. BUT a core-topic hit satisfies it (24 Dec live proof:
@@ -767,6 +778,53 @@ def _howto_variants(query):
     return list(dict.fromkeys(out))[:4]
 
 _EXAM_RE = re.compile(r"\b(ssc|hsc|এসএসসি|এইচএসসি)\b", re.I)
+
+# --- Bangladesh SSC/HSC source gate (live fault 2026-12-26) ---
+# Live research accepted "SSC North America" (ssc-na.com) for
+# "Bangladesh e SSC 2026 exam kobe hobe?": the ssc/exam core-term hit
+# bypassed the Bangladesh requirement. For a Bangladesh board-exam
+# query an accepted source must now carry Bangladesh context, and
+# known non-BD SSC meanings (North America company, Indian Staff
+# Selection Commission, West Bengal boards) are excluded outright.
+_BD_EXAM_EXCLUDE_HOSTS = ("ssc-na.com",)
+_BD_EXAM_EXCLUDE_TEXT = (
+    "north america", "west bengal", "wbchse", "wbbse", "madhyamik",
+    "staff selection commission", "ssc cgl", "ssc chsl", "ssc gd",
+    "cbse", "icse")
+_BD_CONTEXT_TEXT = (
+    "bangladesh", "বাংলাদেশ", "education board", "শিক্ষা বোর্ড",
+    "dhaka board", "ঢাকা বোর্ড", "nctb", "মাধ্যমিক ও উচ্চ মাধ্যমিক",
+    "rajshahi board", "cumilla board", "comilla board", "jashore board",
+    "jessore board", "chattogram board", "chittagong board",
+    "sylhet board", "barishal board", "barisal board", "dinajpur board",
+    "mymensingh board")
+
+def _bd_exam_query(query):
+    """SSC/HSC query in this Bangladesh-first app = BD board exam,
+    unless the user explicitly named another country/board system."""
+    q = _norm_digits(query or "")
+    if not _EXAM_RE.search(q):
+        return False
+    low = q.lower()
+    return not any(x in low for x in (
+        "india", "indian", "west bengal", "north america", "usa",
+        "staff selection", "cbse", "icse", "ভারত", "পশ্চিমবঙ্গ"))
+
+def _excluded_bd_exam_source(url, title, text=""):
+    host = (urlparse(url or "").hostname or "").lower()
+    if any(host == h or host.endswith("." + h)
+           for h in _BD_EXAM_EXCLUDE_HOSTS):
+        return True
+    hay = ((title or "") + " " + (text or "")).lower()
+    return any(x in hay for x in _BD_EXAM_EXCLUDE_TEXT)
+
+def _bd_context(url, title, excerpt):
+    host = (urlparse(url or "").hostname or "").lower()
+    if host.endswith(".bd") or "educationboard" in host or "nctb" in host:
+        return True
+    hay = _norm_digits(((title or "") + " " + (excerpt or ""))).lower()
+    return any(x in hay for x in _BD_CONTEXT_TEXT)
+
 def _exam_variants(query):
     """Bangladesh SSC/HSC exam/routine: official board sources first,
     Bangla phrasing included. Generic expansion sent announcement/news
@@ -779,10 +837,10 @@ def _exam_variants(query):
     year = year_m.group(1) if year_m else ""
     bn_year = year.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
     out = [
-        f"{exam} exam {year} Bangladesh education board routine".replace("  ", " ").strip(),
+        f"{exam} {year} routine Bangladesh education board".replace("  ", " ").strip(),
         f"site:dhakaeducationboard.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
         f"site:educationboard.gov.bd {exam} exam {year}".replace("  ", " ").strip(),
-        f"{bn_exam} পরীক্ষা {bn_year} রুটিন বোর্ড".replace("  ", " ").strip(),
+        f"{bn_exam} {bn_year} রুটিন শিক্ষা বোর্ড".replace("  ", " ").strip(),
         q,
     ]
     return list(dict.fromkeys(x for x in out if x))[:5]
@@ -835,7 +893,7 @@ def _candidate_rank(query, r):
     if path in ("", "/"): score -= 5
     if len([p for p in path.split("/") if p]) >= 2: score += 2
     if re.search(r"/(news|blog|article|index|post|story|20\d\d)/", path): score += 3
-    ok, hits = _relevant(query, r.get("title", ""), r.get("snippet", ""))
+    ok, hits = _relevant(query, r.get("title", ""), r.get("snippet", ""), url)
     score += 2 * len(hits)
     core = _core_hits(query, r.get("title", ""), r.get("snippet", ""), url)
     score += 6 * len(core)
@@ -846,6 +904,9 @@ def _candidate_rank(query, r):
         score -= 15  # redirect wrapper: fetch returns 429/no text
     if host.endswith(".bd"):
         score += 4
+    if _bd_exam_query(query) and _excluded_bd_exam_source(
+            url, r.get("title", ""), r.get("snippet", "")):
+        score -= 30  # SSC North America / Indian SSC != BD board exam
     if _EXAM_RE.search(_norm_digits(query or "")):
         if host.endswith(".gov.bd") or "educationboard" in host:
             score += 12  # official board source for SSC/HSC query
@@ -904,7 +965,9 @@ def _tinyfish_search(query, max_n=8, http=None):
         resp = (http or _tinyfish_http)(
             "GET", "https://api.search.tinyfish.ai",
             headers={"X-API-Key": key},
-            params={"query": query[:2000], "location": "BD", "language": "en"},
+            params={"query": query[:2000], "location": "BD",
+                    "language": ("bn" if (re.search(r"[\u0980-\u09FF]", query or "")
+                                          or _bd_exam_query(query)) else "en")},
             timeout=8)
         if getattr(resp, "status_code", 0) != 200:
             return []  # 429 free-limit / auth / server: honest fallback
@@ -976,6 +1039,12 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
     if remainder and len(_terms(remainder)) < 2 and not direct:
         variants = expand_query(remainder)
     base["query_variants"] = variants
+    _diag = {"existing_fetched": 0, "existing_rejected": 0,
+             "tinyfish_env_present": bool(_tinyfish_key()),
+             "tinyfish_attempted": False, "tinyfish_searches": 0,
+             "tinyfish_search_results": 0, "tinyfish_fetch_urls": 0,
+             "tinyfish_accepted": 0, "final_fetched": 0,
+             "insufficient": True}
     citations, rejected, seen_excerpts = [], [], set()
     seen_keys, seen_titles = set(), set()
     tried_all, providers_used, total_results, fetch_attempts = [], [], 0, 0
@@ -993,6 +1062,14 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         # whole fetch budget; 0 relevant pages were ever fetched).
         _kept=[]
         for r in candidates:
+            if (not r.get("direct") and _bd_exam_query(query)
+                    and _excluded_bd_exam_source(
+                        r.get("url", ""), r.get("title", ""),
+                        r.get("snippet", ""))):
+                rejected.append({"url": r.get("url", ""), "title": r.get("title", ""),
+                                 "reason": "not a Bangladesh board source "
+                                           "(excluded SSC meaning)"})
+                continue
             if (not r.get("direct")
                     and (urlparse(r.get("url","")).hostname or "") == "news.google.com"):
                 # Redirect wrapper: fetch returns 429/no text and burned
@@ -1031,7 +1108,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                 rejected.append({"url": src["url"], "title": src["title"],
                                  "reason": "fetch failed: " + (src["fetch_error"] or "unreadable")})
                 citations.append({"n": len(citations) + 1, **src}); continue
-            ok, hits = (True, []) if r.get("direct") else _relevant(query, src["title"], src["excerpt"])
+            ok, hits = (True, []) if r.get("direct") else _relevant(query, src["title"], src["excerpt"], src.get("url", ""))
             if not ok:
                 src["fetch_ok"] = False
                 rejected.append({"url": src["url"], "title": src["title"],
@@ -1104,15 +1181,33 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
             continue
         empty_variants = 0
         process(new)
-    if fetched_count() == 0 and (_tinyfish_key() or _tinyfish_http is not None):
+    _diag["existing_fetched"] = fetched_count()
+    _diag["existing_rejected"] = len(rejected)
+    # Live fault 2026-12-26: existing path fetched 1 irrelevant page,
+    # so the old fetched==0 trigger never ran TinyFish. Run it when
+    # accepted sources are insufficient (all fetched irrelevant, or
+    # too few), still capped: <=2 searches + <=5 fetch URLs per call.
+    if (not direct and fetched_count() < _enough
+            and (_tinyfish_key() or _tinyfish_http is not None)
+            and time.time() < _deadline + 15):
+        _diag["tinyfish_attempted"] = True
+        _tf_before = fetched_count()
         try:
             _tf_candidates = []
             for _v in (variants[:2] or [query]):
+                _diag["tinyfish_searches"] += 1
                 _tf_candidates.extend(_tinyfish_search(_v, 8, http=_tinyfish_http))
-                if _tf_candidates:
-                    break
+            _diag["tinyfish_search_results"] = len(_tf_candidates)
             _tf_fresh = fresh(_tf_candidates)
+            _tf_fresh = [r for r in _tf_fresh
+                         if not (_bd_exam_query(query)
+                                 and _excluded_bd_exam_source(
+                                     r["url"], r.get("title", ""),
+                                     r.get("snippet", "")))]
+            _tf_fresh = sorted(_tf_fresh,
+                               key=lambda r: _candidate_rank(query, r))[:5]
             if _tf_fresh:
+                _diag["tinyfish_fetch_urls"] = len(_tf_fresh)
                 _tf_map = _tinyfish_fetch_map(
                     [r["url"] for r in _tf_fresh], http=_tinyfish_http)
                 if _tf_map:
@@ -1143,7 +1238,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                             _hit = _tf_map.get(_c.get("url"))
                             if _hit and not _c.get("fetch_ok"):
                                 _excerpt = _clean(_hit.get("text"), 4000)
-                                _ok, _hits = _relevant(query, _hit.get("title") or _c.get("title", ""), _excerpt)
+                                _ok, _hits = _relevant(query, _hit.get("title") or _c.get("title", ""), _excerpt, _c.get("url", ""))
                                 if _ok and len(_excerpt) >= 120:
                                     _c.update(fetch_ok=True, excerpt=_excerpt,
                                               title=_hit.get("title") or _c.get("title"),
@@ -1163,6 +1258,8 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                         providers_used.append("TinyFish TinySearch+TinyFetch")
         except Exception:
             pass  # fallback must never break honest insufficient result
+        _diag["tinyfish_accepted"] = max(0, fetched_count() - _tf_before)
+    base["retrieval_diagnostic"] = _diag
     base["providers_tried"] = tried_all
     base["search_results_count"] = total_results + len(direct)
     base["unique_sources_count"] = len(seen_keys)
@@ -1170,6 +1267,23 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         providers_used.insert(0, "Direct URL (user-supplied)")
     provider = " + ".join(providers_used) or None
     base["provider"] = provider
+    _diag["final_fetched"] = fetched_count()
+    _diag["insufficient"] = not (
+        fetched_count() >= 3
+        or (base["direct_urls"] and any(
+            c["fetch_ok"] and c.get("direct") for c in citations)))
+    # Diagnostic proof for live retest (counts + env boolean only,
+    # never the key, never the query): shows whether TinyFish ran.
+    logger.info(
+        "research_retrieval existing_fetched=%d existing_rejected=%d "
+        "tinyfish_env=%s tinyfish_attempted=%s tf_searches=%d "
+        "tf_results=%d tf_fetch_urls=%d tf_accepted=%d "
+        "final_fetched=%d insufficient=%s",
+        _diag["existing_fetched"], _diag["existing_rejected"],
+        _diag["tinyfish_env_present"], _diag["tinyfish_attempted"],
+        _diag["tinyfish_searches"], _diag["tinyfish_search_results"],
+        _diag["tinyfish_fetch_urls"], _diag["tinyfish_accepted"],
+        _diag["final_fetched"], _diag["insufficient"])
     if not citations:
         return {**base, "live": False,
                 "error": search_error or "Search returned no sources (offline, blocked, or no matches).",
