@@ -1,7 +1,7 @@
-// AI LIFE RESCUE service worker (v12.7): app-shell cache only.
+// AI LIFE RESCUE service worker: app-shell cache only.
 // API calls are never cached (auth/chat data must stay live and private).
-const CACHE = "alr-shell-v12.9-bundle4";
-const SHELL = ["/", "/static/app.css?v=12.7.0", "/static/app.js?v=12.7.0",
+const CACHE = "alr-shell-bundle6";
+const SHELL = ["/", "/static/app.css?v=bundle6", "/static/app.js?v=bundle6",
   "/static/icons/icon-192.png", "/static/icons/icon-512.png",
   "/manifest.webmanifest", "/static/emergency.html"];
 self.addEventListener("install", e => {
