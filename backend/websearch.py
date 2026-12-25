@@ -406,6 +406,10 @@ def assess_source_quality(src, query=""):
     if host.endswith((".gov",".gov.bd",".edu",".ac.bd",".mil")):
         kind, score = "official/institutional", 70; reasons.append("government/education domain")
         limitations.append("official sources can still be outdated, incomplete or self-interested")
+    elif _trusted_bd_news(src.get("url", "")):
+        kind, score = "trusted Bangladesh news (secondary)", 65
+        reasons.append("recognised Bangladesh news domain reporting board routine")
+        limitations.append("secondary report — verify on official board website")
     elif host.endswith(".org"):
         kind, score = "organisation", 60; reasons.append(".org domain")
     elif any(k in host for k in ("wikipedia","who.int","un.org","worldbank","reuters","apnews","bbc.")):
@@ -682,7 +686,15 @@ def _relevant(query, title, excerpt, url=""):
         # are not evidence for a Bangladesh SSC/HSC question.
         if _excluded_bd_exam_source(url, title, excerpt):
             return False, []
-        if not _bd_context(url, title, excerpt):
+        if _trusted_bd_news(url):
+            # Secondary path: strict evidence replaces BD-context text
+            # (Prothom Alo routine article may never say "Bangladesh").
+            if not _bd_exam_evidence(query, title, excerpt, strict_news=True):
+                return False, []
+        elif _official_bd_source(url):
+            if not _bd_exam_evidence(query, title, excerpt):
+                return False, []
+        elif not _bd_context(url, title, excerpt):
             return False, []
     # Proper-noun terms (Bangladesh/Dhaka from BN map) are REQUIRED for
     # news-style queries: generic pages containing only 'news/today' are
@@ -777,7 +789,9 @@ def _howto_variants(query):
         out.append(q)  # original phrasing last, never first for how-to
     return list(dict.fromkeys(out))[:4]
 
-_EXAM_RE = re.compile(r"\b(ssc|hsc|এসএসসি|এইচএসসি)\b", re.I)
+# Bundle8: \b never matches around Bangla এসএসসি (combining marks),
+# so Bangla-only gov pages failed exam evidence. Latin keeps \b.
+_EXAM_RE = re.compile(r"(?:\b(?:ssc|hsc)\b|এসএসসি|এইচএসসি)", re.I)
 
 # --- Bangladesh SSC/HSC source gate (live fault 2026-12-26) ---
 # Live research accepted "SSC North America" (ssc-na.com) for
@@ -832,6 +846,84 @@ def _bd_context(url, title, excerpt):
     hay = _norm_digits(((title or "") + " " + (excerpt or ""))).lower()
     return any(x in hay for x in _BD_CONTEXT_TEXT)
 
+# Bundle8 2026-12-26: live TinyFish env ha/attempted ha but accepted 0.
+# Official board fetch can bot-challenge/empty; trusted Bangladesh news
+# reporting the board routine is accepted as SECONDARY evidence only
+# with strict exam+year+routine/date relevance, labelled verify-official.
+_TRUSTED_BD_NEWS = {
+    "prothomalo.com": "Prothom Alo",
+    "bdnews24.com": "bdnews24",
+    "thedailystar.net": "The Daily Star",
+    "dhakatribune.com": "Dhaka Tribune",
+    "newagebd.net": "New Age",
+}
+_BN_MONTHS = ("জানুয়ারি","ফেব্রুয়ারি","মার্চ","এপ্রিল","মে","জুন","জুলাই",
+              "আগস্ট","সেপ্টেম্বর","অক্টোবর","নভেম্বর","ডিসেম্বর")
+_EN_MONTH_RE = re.compile(
+    r"\b(january|february|march|april|may|june|july|august|september|"
+    r"october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b")
+
+def _host_of(url):
+    return (urlparse(url or "").hostname or "").lower()
+
+def _trusted_bd_news(url):
+    host = _host_of(url)
+    for domain, name in _TRUSTED_BD_NEWS.items():
+        if host == domain or host.endswith("." + domain):
+            return name
+    return ""
+
+def _official_bd_source(url):
+    host = _host_of(url)
+    return (host.endswith(".gov.bd") or "educationboard" in host
+            or host.endswith("teachers.gov.bd") or "nctb" in host)
+
+def _source_type(url):
+    if _official_bd_source(url):
+        return "official"
+    if _trusted_bd_news(url):
+        return "trusted_bd_news"
+    return "other"
+
+def _source_label(url):
+    if _official_bd_source(url):
+        return "official board/gov source"
+    name = _trusted_bd_news(url)
+    if name:
+        return (name + " (news reporting board routine — "
+                "official board website-e verify korun)")
+    return "secondary source"
+
+def _has_date_evidence(hay):
+    """Month name (EN/BN, Bangla digits already normalized) or a
+    dd/mm/yyyy-style date in normalized haystack."""
+    if _EN_MONTH_RE.search(hay):
+        return True
+    padded = " " + hay + " "
+    if any((" " + m + " ") in padded or (" " + m + ",") in padded
+           for m in _BN_MONTHS):
+        return True
+    return bool(re.search(r"\b\d{1,2}[/-]\d{1,2}[/-](?:19|20)\d\d\b", hay))
+
+def _bd_exam_evidence(query, title, text, strict_news=False):
+    """Exam + year (if asked) + routine/exam topic + date evidence.
+    Bangla digits normalized first: এসএসসি ২০২৬ রুটিন ২১ এপ্রিল passes."""
+    hay = _norm_digits(((title or "") + " " + (text or ""))).lower()
+    if not _EXAM_RE.search(hay):
+        return False
+    year_m = re.search(r"(20\d\d)", _norm_digits(query or ""))
+    if year_m and year_m.group(1) not in hay:
+        return False
+    topic = any(x in hay for x in (
+        "routine", "রুটিন", "exam", "পরীক্ষা", "result", "ফলাফল",
+        "admit", "প্রবেশপত্র"))
+    if not topic:
+        return False
+    # Actual date/month evidence always: title-only SSC+2026+routine
+    # with a nav-menu excerpt must not pass (Bundle8 test proof);
+    # full-text window rescue can still find the date deeper.
+    return _has_date_evidence(hay)
+
 def _exam_variants(query):
     """Bangladesh SSC/HSC exam/routine: official board sources first,
     Bangla phrasing included. Generic expansion sent announcement/news
@@ -850,13 +942,17 @@ def _exam_variants(query):
     # first two variants (also the TinyFish pair) are board-host and
     # full Bangla board-name phrasings, and official board homepages
     # are injected as TinyFetch candidates in research_live.
+    # Bundle8: TinyFish takes variants[:3] for BD exam. Live accepted 0
+    # with board-host + full-board-name phrasings only, so lead with the
+    # plain Bangla routine phrasing real pages use, then teachers.gov.bd
+    # (official gov routine page verified 2026-12-26), then board site:.
     out = [
-        f"dhakaeducationboard.gov.bd {exam} routine {year}".replace("  ", " ").strip(),
-        f"মাধ্যমিক ও উচ্চ মাধ্যমিক শিক্ষা বোর্ড ঢাকা {bn_exam} রুটিন {bn_year}".replace("  ", " ").strip(),
-        f"{exam} {year} routine Bangladesh education board".replace("  ", " ").strip(),
-        f"site:educationboard.gov.bd {exam} exam {year}".replace("  ", " ").strip(),
+        f"{bn_exam} {bn_year} পরীক্ষার রুটিন শিক্ষা বোর্ড".replace("  ", " ").strip(),
+        f"teachers.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
         f"site:dhakaeducationboard.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
-        f"{bn_exam} {bn_year} রুটিন শিক্ষা বোর্ড".replace("  ", " ").strip(),
+        f"{exam} {year} exam routine Bangladesh education board".replace("  ", " ").strip(),
+        f"মাধ্যমিক ও উচ্চ মাধ্যমিক শিক্ষা বোর্ড ঢাকা {bn_exam} রুটিন {bn_year}".replace("  ", " ").strip(),
+        f"{exam} {year} routine Prothom Alo bdnews24 board".replace("  ", " ").strip(),
         q,
     ]
     return list(dict.fromkeys(x for x in out if x))[:7]
@@ -925,7 +1021,9 @@ def _candidate_rank(query, r):
         score -= 30  # SSC North America / Indian SSC != BD board exam
     if _EXAM_RE.search(_norm_digits(query or "")):
         if host.endswith(".gov.bd") or "educationboard" in host:
-            score += 12  # official board source for SSC/HSC query
+            score += 14  # official board/gov source for SSC/HSC query
+        elif _trusted_bd_news(url):
+            score += 10  # trusted BD news secondary (strict gate later)
         elif host.endswith((".ac.bd", ".edu.bd")) or "bangladesh" in host:
             score += 4
         if any(v in host for v in ("microsoft.com", "learn.microsoft",
@@ -1078,6 +1176,69 @@ def _tinyfish_fetch_map(urls, http=None):
                 out[r["final_url"]] = r
     return out
 
+def _tf_lookup(tf_map, url):
+    """TinyFetch result by exact or canonical URL (www/trailing-slash/
+    redirect final_url differences must not lose fetched text)."""
+    if not tf_map or not url:
+        return None
+    if url in tf_map:
+        return tf_map[url]
+    key = canonical_url(url)
+    for k, v in tf_map.items():
+        if canonical_url(k) == key:
+            return v
+        if v.get("final_url") and canonical_url(v["final_url"]) == key:
+            return v
+    return None
+
+_CHALLENGE_MARKERS = ("captcha", "cloudflare", "verify you are human",
+                      "are you a robot", "access denied", "just a moment",
+                      "checking your browser", "bot detection")
+def _is_challenge_text(text):
+    low = (text or "").lower()
+    return len(low) < 3000 and any(m in low for m in _CHALLENGE_MARKERS)
+
+def _relevant_window(query, text, limit=4000):
+    """Window around first exam/year/routine evidence in full text,
+    so nav/menu prefix cannot push routine dates out of excerpt."""
+    clean = _clean(text, 30000)
+    if len(clean) <= limit:
+        return clean
+    norm = _norm_digits(clean).lower()
+    anchors = ["এসএসসি", "এইচএসসি", "ssc", "hsc", "রুটিন", "routine",
+               "পরীক্ষা", "exam"]
+    year_m = re.search(r"(20\d\d)", _norm_digits(query or ""))
+    if year_m:
+        anchors.insert(0, year_m.group(1))
+    pos = -1
+    for a in anchors:
+        i = norm.find(a.lower())
+        if i >= 0 and (pos < 0 or i < pos):
+            pos = i
+    if pos < 0:
+        return clean[:limit]
+    start = max(0, pos - 600)
+    return clean[start:start + limit]
+
+def _reject_reason_counts(rejected):
+    counts = {"non_bd": 0, "irrelevant": 0, "fetch_empty": 0,
+              "challenge": 0, "duplicate": 0, "other": 0}
+    for r in rejected or []:
+        reason = (r.get("reason") or "").lower()
+        if "not a bangladesh" in reason or "excluded ssc" in reason:
+            counts["non_bd"] += 1
+        elif "challenge" in reason or "captcha" in reason or "access denied" in reason:
+            counts["challenge"] += 1
+        elif "irrelevant" in reason:
+            counts["irrelevant"] += 1
+        elif "duplicate" in reason:
+            counts["duplicate"] += 1
+        elif "fetch failed" in reason or "no text" in reason or "unreadable" in reason:
+            counts["fetch_empty"] += 1
+        else:
+            counts["other"] += 1
+    return counts
+
 def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=18, _tinyfish_http=None):
     """Search + fetch each source individually with QC (v9.3) and v10.1
     generic-query rescue: expanded query variants, up to 20 candidates
@@ -1111,13 +1272,20 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
              "tinyfish_attempted": False, "tinyfish_searches": 0,
              "tinyfish_search_results": 0, "tinyfish_fetch_urls": 0,
              "tinyfish_accepted": 0, "final_fetched": 0,
+             "tinyfish_candidate_domains": [],
+             "tinyfish_fetch_returned": 0,
+             "reject_reasons": {"non_bd": 0, "irrelevant": 0,
+                                "fetch_empty": 0, "challenge": 0,
+                                "duplicate": 0, "other": 0},
+             "accepted_source_types": [],
              "insufficient": True}
     citations, rejected, seen_excerpts = [], [], set()
     seen_keys, seen_titles = set(), set()
     tried_all, providers_used, total_results, fetch_attempts = [], [], 0, 0
     MAX_CANDIDATES, MAX_FETCH = 20, 12
     _deadline = time.time() + deadline_s
-    _enough = 2 if re.search(r"[\u0980-\u09FF]", query or "") else 3
+    _enough = 2 if (re.search(r"[\u0980-\u09FF]", query or "")
+                    or _bd_exam_query(query)) else 3
 
     def fetched_count():
         return sum(1 for c in citations if c["fetch_ok"])
@@ -1188,6 +1356,8 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                                  "reason": "duplicate page content (repeated snippet/excerpt)"})
                 citations.append({"n": len(citations) + 1, **src}); continue
             seen_excerpts.add(ekey)
+            src["source_type"] = _source_type(src.get("url", ""))
+            src["source_label"] = _source_label(src.get("url", ""))
             try:
                 src["quality"] = assess_source_quality(src, query)
             except Exception:
@@ -1261,48 +1431,89 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         _tf_before = fetched_count()
         try:
             _tf_candidates = []
-            for _v in (variants[:2] or [query]):
+            for _v in (variants[:3 if _bd_exam_query(query) else 2] or [query]):
                 _diag["tinyfish_searches"] += 1
                 _tf_candidates.extend(_tinyfish_search(_v, 8, http=_tinyfish_http))
             _diag["tinyfish_search_results"] = len(_tf_candidates)
-            _tf_fresh = fresh(_tf_candidates)
-            _tf_fresh = [r for r in _tf_fresh
-                         if not (_bd_exam_query(query)
-                                 and _excluded_bd_exam_source(
-                                     r["url"], r.get("title", ""),
-                                     r.get("snippet", "")))]
+            _ranked_domains = []
+            for _r in sorted(_tf_candidates,
+                             key=lambda r: _candidate_rank(query, r)):
+                if (_bd_exam_query(query) and _excluded_bd_exam_source(
+                        _r.get("url", ""), _r.get("title", ""),
+                        _r.get("snippet", ""))):
+                    continue  # rejected domains never listed (Bundle4)
+                _h = _host_of(_r.get("url", ""))
+                if _h and _h not in _ranked_domains:
+                    _ranked_domains.append(_h)
+                if len(_ranked_domains) >= 5:
+                    break
+            _diag["tinyfish_candidate_domains"] = _ranked_domains
+            # Same candidate from 3 variants is one candidate, not
+            # duplicate rejections in the diagnostic.
+            _tf_fresh = fresh(_dedupe(_tf_candidates, 24))
+            _tf_kept = []
+            for r in _tf_fresh:
+                if (_bd_exam_query(query) and _excluded_bd_exam_source(
+                        r["url"], r.get("title", ""), r.get("snippet", ""))):
+                    rejected.append(
+                        {"url": r["url"], "title": r.get("title", ""),
+                         "reason": "not a Bangladesh board source "
+                                   "(excluded SSC meaning)"})
+                else:
+                    _tf_kept.append(r)
+            _tf_fresh = _tf_kept
             _tf_fresh = sorted(_tf_fresh,
-                               key=lambda r: _candidate_rank(query, r))[:5]
+                               key=lambda r: _candidate_rank(query, r))[:4 if _bd_exam_query(query) else 5]
             if _bd_exam_query(query):
                 # Official board homepages as direct TinyFetch candidates:
                 # search providers returned zero board candidates locally
                 # and the board site bot-challenges plain fetch; TinyFetch
                 # renders JS. Still relevance-gated after fetch, still
                 # inside the <=5 fetch-URL cap.
+                # Bundle8: ONE official homepage slot only — two
+                # homepages crowded out teachers.gov.bd/news articles
+                # from the <=5 fetch cap live.
                 _official = [{"url": u, "title": "Dhaka Education Board",
                               "snippet": "SSC HSC routine education board Bangladesh",
                               "provider": "Official board (direct)", "direct": False}
-                             for u in ("https://dhakaeducationboard.gov.bd/",
-                                       "https://educationboard.gov.bd/")
+                             for u in ("https://dhakaeducationboard.gov.bd/",)
                              if canonical_url(u) not in seen_keys]
                 _tf_fresh = (_official + _tf_fresh)[:5]
             if _tf_fresh:
                 _diag["tinyfish_fetch_urls"] = len(_tf_fresh)
                 _tf_map = _tinyfish_fetch_map(
                     [r["url"] for r in _tf_fresh], http=_tinyfish_http)
+                _diag["tinyfish_fetch_returned"] = sum(
+                    1 for r in _tf_fresh
+                    if _tf_lookup(_tf_map, r["url"]))
                 if _tf_map:
                     def _tf_getter(url, timeout=5, headers=None):
-                        hit = _tf_map.get(url)
+                        hit = _tf_lookup(_tf_map, url)
                         if not hit:
                             raise ConnectionError("TinyFetch returned no text for this URL")
+                        _raw = hit.get("text") or ""
+                        if _is_challenge_text(_raw):
+                            raise ConnectionError(
+                                "TinyFetch challenge page (captcha/access denied)")
                         import html as _html
+                        # Bundle8: chunk markdown into many <p> blocks.
+                        # One giant <p> was truncated to 1200 chars by
+                        # extract_page, losing routine text below nav.
+                        _chunks, _cur = [], ""
+                        for _line in _raw.splitlines():
+                            if len(_cur) + len(_line) > 800 and _cur:
+                                _chunks.append(_cur); _cur = ""
+                            _cur += _line + " "
+                        if _cur.strip():
+                            _chunks.append(_cur)
                         class _Page:
                             status_code = 200
                             text = ("<html><head><title>"
                                     + _html.escape(hit.get("title") or "")
-                                    + "</title></head><body><p>"
-                                    + _html.escape(hit.get("text") or "")
-                                    + "</p></body></html>")
+                                    + "</title></head><body>"
+                                    + "".join("<p>" + _html.escape(c) + "</p>"
+                                              for c in _chunks)
+                                    + "</body></html>")
                         return _Page()
                     fetch_attempts = min(fetch_attempts, MAX_FETCH - 5)
                     _saved_getter = getter
@@ -1313,32 +1524,42 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                         getter = _saved_getter
                     # Safety net: any citation still not fetch_ok but with
                     # TinyFetch text gets relevance-checked and upgraded.
-                    if fetched_count() == 0:
-                        for _c in citations:
-                            _hit = _tf_map.get(_c.get("url"))
-                            if _hit and not _c.get("fetch_ok"):
-                                _excerpt = _clean(_hit.get("text"), 4000)
-                                _ok, _hits = _relevant(query, _hit.get("title") or _c.get("title", ""), _excerpt, _c.get("url", ""))
-                                if _ok and len(_excerpt) >= 120:
-                                    _c.update(fetch_ok=True, excerpt=_excerpt,
-                                              title=_hit.get("title") or _c.get("title"),
-                                              published_date=_hit.get("published_date"),
-                                              provider="TinyFish TinyFetch",
-                                              fetch_error=None,
-                                              paragraphs=[_excerpt],
-                                              headings=[], statistics=[], quotes=[],
-                                              author=_hit.get("author"),
-                                              updated_date=None,
-                                              excerpt_source="tinyfish markdown")
-                                    try:
-                                        _c["quality"] = assess_source_quality(_c, query)
-                                    except Exception:
-                                        _c["quality"] = None
+                    # Bundle8: rescue on FULL TinyFetch text window,
+                    # not only when fetched==0 and not first-4000 nav.
+                    for _c in citations:
+                        _hit = _tf_lookup(_tf_map, _c.get("url"))
+                        _needs_window = (not _c.get("fetch_ok") or (
+                            _bd_exam_query(query) and not _has_date_evidence(
+                                _norm_digits(_c.get("excerpt") or "").lower())))
+                        if _hit and _needs_window and not _is_challenge_text(_hit.get("text") or ""):
+                            _excerpt = _relevant_window(query, _hit.get("text") or "")
+                            _ok, _hits = _relevant(query, _hit.get("title") or _c.get("title", ""), _excerpt, _c.get("url", ""))
+                            if _ok and len(_excerpt) >= 120:
+                                _c.update(fetch_ok=True, excerpt=_excerpt,
+                                          source_type=_source_type(_c.get("url", "")),
+                                          source_label=_source_label(_c.get("url", "")),
+                                          title=_hit.get("title") or _c.get("title"),
+                                          published_date=_hit.get("published_date"),
+                                          provider="TinyFish TinyFetch",
+                                          fetch_error=None,
+                                          paragraphs=[_excerpt],
+                                          headings=[], statistics=[], quotes=[],
+                                          author=_hit.get("author"),
+                                          updated_date=None,
+                                          excerpt_source="tinyfish markdown")
+                                try:
+                                    _c["quality"] = assess_source_quality(_c, query)
+                                except Exception:
+                                    _c["quality"] = None
                     if fetched_count() > 0 and "TinyFish TinySearch+TinyFetch" not in providers_used:
                         providers_used.append("TinyFish TinySearch+TinyFetch")
         except Exception:
             pass  # fallback must never break honest insufficient result
         _diag["tinyfish_accepted"] = max(0, fetched_count() - _tf_before)
+    _diag["reject_reasons"] = _reject_reason_counts(rejected)
+    _diag["accepted_source_types"] = [
+        c.get("source_type") or _source_type(c.get("url", ""))
+        for c in citations if c["fetch_ok"]]
     base["retrieval_diagnostic"] = _diag
     base["providers_tried"] = tried_all
     base["search_results_count"] = total_results + len(direct)
@@ -1348,8 +1569,15 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
     provider = " + ".join(providers_used) or None
     base["provider"] = provider
     _diag["final_fetched"] = fetched_count()
+    # Bundle8: 1 official or 1 trusted-news BD exam source (strict
+    # gate passed) is usable evidence, labelled; generic research
+    # still needs 3. Direct URL unchanged.
+    _bd_strong = _bd_exam_query(query) and any(
+        c["fetch_ok"] and (c.get("source_type") in ("official", "trusted_bd_news")
+                           or _source_type(c.get("url", "")) in ("official", "trusted_bd_news"))
+        for c in citations)
     _diag["insufficient"] = not (
-        fetched_count() >= 3
+        fetched_count() >= 3 or _bd_strong
         or (base["direct_urls"] and any(
             c["fetch_ok"] and c.get("direct") for c in citations)))
     # Diagnostic proof for live retest (counts + env boolean only,
@@ -1357,14 +1585,17 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
     logger.info(
         "research_retrieval existing_fetched=%d existing_rejected=%d "
         "tinyfish_env=%s tf_env_names=%s tinyfish_attempted=%s tf_searches=%d "
-        "tf_results=%d tf_fetch_urls=%d tf_accepted=%d "
-        "final_fetched=%d insufficient=%s",
+        "tf_results=%d tf_fetch_urls=%d tf_returned=%d tf_accepted=%d "
+        "tf_domains=%s reject=%s final_fetched=%d insufficient=%s",
         _diag["existing_fetched"], _diag["existing_rejected"],
         _diag["tinyfish_env_present"],
         ",".join(_diag["tinyfish_env_names_present"]) or "-",
         _diag["tinyfish_attempted"],
         _diag["tinyfish_searches"], _diag["tinyfish_search_results"],
-        _diag["tinyfish_fetch_urls"], _diag["tinyfish_accepted"],
+        _diag["tinyfish_fetch_urls"], _diag["tinyfish_fetch_returned"],
+        _diag["tinyfish_accepted"],
+        ",".join(_diag["tinyfish_candidate_domains"]) or "-",
+        ",".join(f"{k}:{v}" for k, v in _diag["reject_reasons"].items() if v) or "-",
         _diag["final_fetched"], _diag["insufficient"])
     if not citations:
         return {**base, "live": False,
@@ -1384,10 +1615,12 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                  "statistics": c.get("statistics",[]), "quotes": c.get("quotes",[]),
                  "passages": relevant_passages(query, c.get("paragraphs",[])),
                  "source_quality": c.get("quality"),
+                 "source_type": c.get("source_type") or _source_type(c["url"]),
+                 "source_label": c.get("source_label") or _source_label(c["url"]),
                  "fact_excerpt": " ".join(relevant_passages(query, c.get("paragraphs",[])))[:1500] or c["excerpt"][:500]}
                 for c in _accepted]
     fetched = len(verified)
-    insufficient = fetched < 3 and not (base["direct_urls"] and any(c["fetch_ok"] and c.get("direct") for c in citations))
+    insufficient = _diag["insufficient"]
     _contra = detect_contradictions(_accepted)
     return {**base, "live": True, "sources": _accepted, "citations": _accepted,
             "verified_facts": verified, "rejected_sources": rejected,
