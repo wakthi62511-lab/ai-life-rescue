@@ -784,3 +784,118 @@ def find_bangla_font():
 
 def needs_unicode_font(text):
     return any(ord(ch) > 0xFF for ch in (text or ""))
+
+
+# ---------------------------------------------------------------- follow-up
+_FOLLOWUP_RE = re.compile(
+    r"^\s*(why|how|keno|kivabe|kibhabe|bujhi\s*nai|bujhte\s*parchi\s*na|"
+    r"bujhlam\s*na|explain|aro\s*bujhao|কেন|কীভাবে|কিভাবে|বুঝি\s*নাই|"
+    r"বুঝতে\s*পারছি\s*না|বুঝলাম\s*না)[\s\?\.!]*$", re.I)
+_EQ_FOLLOW_RE = re.compile(
+    r"([+-]?\d+(?:\.\d+)?)?\s*([xy])\s*(?:([+-])\s*(\d+(?:\.\d+)?))?"
+    r"\s*=\s*([+-]?\d+(?:\.\d+)?)", re.I)
+
+
+def followup_reply(message, history):
+    """Deterministic short follow-up (why?/keno/bujhi nai) after a
+    deterministic math/CV/safety reply, explained in thread language.
+    Live fault: algebra (Banglish) then "why?" flipped to English
+    clarification and lost the thread. Explicit language switch wins
+    (returns None -> LLM path with thread directive)."""
+    t = (message or "").strip()
+    if not _FOLLOWUP_RE.match(t):
+        return None
+    if re.search(r"\b(in english|english-e|reply in english)\b", t, re.I):
+        return None
+    hist = [m for m in (history or []) if m.get("content")]
+    if hist and hist[-1].get("role") == "user" and hist[-1]["content"] == t:
+        hist = hist[:-1]
+    last_a = next((m["content"] for m in reversed(hist)
+                   if m.get("role") == "assistant"), "")
+    last_u = next((m["content"] for m in reversed(hist)
+                   if m.get("role") == "user"), "")
+    if not last_a:
+        return None
+    # Follow-up word itself carries style: "keno?" is Banglish even
+    # alone (style_of needs 2 markers); "why?" inherits thread style.
+    if re.search(r"কেন|কীভাবে|কিভাবে|বুঝি|বুঝতে|বুঝলাম", t):
+        style = "bn"
+    elif re.search(r"\b(keno|kivabe|kibhabe|bujhi|bujhte|bujhao)\b", t, re.I):
+        style = "banglish"
+    else:
+        style = thread_style(t, hist)
+        if style == "en" and style_of(last_u) in ("bn", "banglish"):
+            style = style_of(last_u)
+    # Math: re-derive from the equation in thread, explain inverse ops.
+    m = _EQ_FOLLOW_RE.search(_latin_digits(last_u)) or \
+        _EQ_FOLLOW_RE.search(_latin_digits(last_a))
+    if m and re.search(r"[xy]\s*=", last_a):
+        from fractions import Fraction
+        a = Fraction(m.group(1)) if m.group(1) else Fraction(1)
+        var = m.group(2).lower()
+        b = Fraction(m.group(4)) if m.group(4) else Fraction(0)
+        if m.group(3) == "-":
+            b = -b
+        c = Fraction(m.group(5))
+        if a:
+            x = (c - b) / a
+            def _f(v):
+                return str(v.numerator) if v.denominator == 1 else f"{v.numerator}/{v.denominator}"
+            if style == "bn":
+                return (f"কারণ সমীকরণের দুই পাশে একই কাজ করতে হয়। "
+                        f"{_f(a) if a != 1 else ''}{var} এর পাশে "
+                        f"{_f(b) if b else 'কিছু'} ছিল, তাই উল্টো কাজ করে "
+                        f"সেটা সরিয়েছি: {_f(a) if a != 1 else ''}{var} = "
+                        f"{_f(c - b)}। তারপর {var} একা করতে "
+                        f"{_f(a)} দিয়ে ভাগ: {var} = {_f(x)}। "
+                        f"যাচাই: {_f(a)}×{_f(x)}"
+                        f"{' + ' + _f(b) if b > 0 else (' - ' + _f(-b) if b < 0 else '')} = {_f(c)} ✓")
+            if style == "banglish":
+                return (f"Karon equation-er dui pashe ek-i kaj korte hoy, "
+                        f"naile hishab mile na. {var}-er pashe "
+                        f"{_f(b) if b else 'kichu'} chilo, tai ulta kaj kore "
+                        f"saraisi: {_f(a) if a != 1 else ''}{var} = {_f(c - b)}. "
+                        f"Tarpor {var}-ke eka korte {_f(a)} diye bhag disi: "
+                        f"{var} = {_f(x)}. Check kore dekhen: "
+                        f"{_f(a)}×{_f(x)}"
+                        f"{' + ' + _f(b) if b > 0 else (' - ' + _f(-b) if b < 0 else '')} = {_f(c)} ✓")
+            return (f"Because both sides of an equation must get the same "
+                    f"operation. Moving {_f(b)} across gives "
+                    f"{_f(a) if a != 1 else ''}{var} = {_f(c - b)}, then "
+                    f"dividing by {_f(a)} gives {var} = {_f(x)}. "
+                    f"Check: {_f(a)}×{_f(x)}"
+                    f"{' + ' + _f(b) if b > 0 else (' - ' + _f(-b) if b < 0 else '')} = {_f(c)} ✓")
+    if re.search(r"\[Your|\[Apnar|\[আপনার|Fresher|CV", last_a) and \
+            re.search(r"cv|resume|সিভি", last_u + last_a, re.I):
+        if style == "bn":
+            return ("কারণ আমি আপনার তথ্য বানিয়ে লিখি না। [ ] দেওয়া "
+                    "জায়গাগুলোতে আপনার আসল নাম, মোবাইল, ঠিকানা বসাবেন। "
+                    "Experience না থাকলে Fresher লেখাই সৎ ও নিরাপদ — "
+                    "ভুয়া experience লিখলে interview-তে ধরা পড়বেন। "
+                    "নাম/মোবাইল/শিক্ষা দিলে আমি সাজিয়ে দেব।")
+        if style == "banglish":
+            return ("Karon ami apnar tothyo baniye likhi na. [ ] deya "
+                    "jayga gulote apnar asol naam, mobile, thikana bosaben. "
+                    "Experience na thakle Fresher lekha-i sot o nirapod — "
+                    "bhua experience likhle interview-te dhora porben. "
+                    "Naam/mobile/shikkha dile ami sajiye dibo.")
+        return ("Because I do not invent your details. Replace the [ ] "
+                "placeholders with your real name, mobile and address. "
+                "Writing Fresher when you have no experience is honest "
+                "and safe. Share your details and I will fill it in.")
+    if re.search(r"HIGH RISK|16247|OTP", last_a):
+        if style == "bn":
+            return ("কারণ বিকাশ/নগদ/ব্যাংক কখনো ফোনে OTP/PIN চায় না — "
+                    "যে চায় সে প্রতারক। OTP দিলে সে আপনার অ্যাকাউন্টে "
+                    "ঢুকে টাকা নিতে পারে। তাই কল কেটে নিজে অফিসিয়াল "
+                    "নম্বরে (বিকাশ 16247) কল করে যাচাই করুন।")
+        if style == "banglish":
+            return ("Karon bKash/Nagad/bank kokhono phone-e OTP/PIN chay "
+                    "na — je chay se-i protarok. OTP dile se apnar "
+                    "account-e dhuke taka nite pare. Tai call kete nije "
+                    "official number-e (bKash 16247) call kore jachai korun.")
+        return ("Because bKash/Nagad/banks never ask for OTP/PIN by "
+                "phone — anyone who does is a scammer. With the OTP they "
+                "can enter your account and take money. Hang up and call "
+                "the official number yourself (bKash 16247).")
+    return None
