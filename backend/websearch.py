@@ -965,12 +965,51 @@ _TINYFISH_CACHE = {}
 _TINYFISH_ENV_NAMES = ("TINYFISH_API_KEY", "Tiny Fish Ai",
                        "TINY_FISH_AI", "TINYFISH_KEY")
 
+# Bundle7 2026-12-26: Bundle5+6 live diagnostic still showed env na
+# even though Railway UI showed "Tiny Fish Ai" on the service. The
+# injected name may differ invisibly (case/spacing/zero-width char),
+# the value may be empty, or the variable may not be injected into
+# the running service at all (shared/staged/wrong environment).
+# Robust lookup: exact canonical names first, then scan env NAMES
+# normalized to alnum-lower. Values are never logged or returned
+# anywhere except the TinyFish auth header.
+_TINYFISH_NORMALIZED = {"tinyfishapikey", "tinyfishai",
+                        "tinyfishkey", "tinyfish"}
+
+def _env_name_normalized(name):
+    return "".join(ch for ch in (name or "").lower() if ch.isalnum())
+
 def _tinyfish_key():
     for _name in _TINYFISH_ENV_NAMES:
         _val = (os.environ.get(_name) or "").strip()
         if _val:
             return _val
+    # Pass 1: normalized name is a known TinyFish key name.
+    # Pass 2: normalized name contains both "tiny" and "fish".
+    for _pass in (1, 2):
+        for _name, _raw in os.environ.items():
+            _norm = _env_name_normalized(_name)
+            if _pass == 1 and _norm not in _TINYFISH_NORMALIZED:
+                continue
+            if _pass == 2 and not ("tiny" in _norm and "fish" in _norm):
+                continue
+            _val = (_raw or "").strip()
+            if _val:
+                return _val
     return ""
+
+def _tinyfish_env_names_present():
+    """Env KEY NAMES that look TinyFish-related (names only, never
+    values), capped, for the research diagnostic. Empty list live =
+    no such variable is injected into the running service."""
+    _names = []
+    for _name in os.environ:
+        _norm = _env_name_normalized(_name)
+        if "tiny" in _norm or "fish" in _norm:
+            _names.append(str(_name)[:64])
+            if len(_names) >= 8:
+                break
+    return _names
 
 def _tinyfish_http(method, url, headers, params=None, json_body=None, timeout=8):
     import requests as _rq
@@ -1068,6 +1107,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
     base["query_variants"] = variants
     _diag = {"existing_fetched": 0, "existing_rejected": 0,
              "tinyfish_env_present": bool(_tinyfish_key()),
+             "tinyfish_env_names_present": _tinyfish_env_names_present(),
              "tinyfish_attempted": False, "tinyfish_searches": 0,
              "tinyfish_search_results": 0, "tinyfish_fetch_urls": 0,
              "tinyfish_accepted": 0, "final_fetched": 0,
@@ -1316,11 +1356,13 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
     # never the key, never the query): shows whether TinyFish ran.
     logger.info(
         "research_retrieval existing_fetched=%d existing_rejected=%d "
-        "tinyfish_env=%s tinyfish_attempted=%s tf_searches=%d "
+        "tinyfish_env=%s tf_env_names=%s tinyfish_attempted=%s tf_searches=%d "
         "tf_results=%d tf_fetch_urls=%d tf_accepted=%d "
         "final_fetched=%d insufficient=%s",
         _diag["existing_fetched"], _diag["existing_rejected"],
-        _diag["tinyfish_env_present"], _diag["tinyfish_attempted"],
+        _diag["tinyfish_env_present"],
+        ",".join(_diag["tinyfish_env_names_present"]) or "-",
+        _diag["tinyfish_attempted"],
         _diag["tinyfish_searches"], _diag["tinyfish_search_results"],
         _diag["tinyfish_fetch_urls"], _diag["tinyfish_accepted"],
         _diag["final_fetched"], _diag["insufficient"])
