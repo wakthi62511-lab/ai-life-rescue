@@ -393,8 +393,16 @@ def deep_research(b: DeepResearchIn):
     except Exception:
         analysis = None
     if out.get("insufficient_evidence"):
-        analysis = None
-        summary = out.get("summary") or "Insufficient evidence — fewer than 3 valid fetched sources."
+        # Fix3 2026-12-25: <3 fetched still has cited evidence worth
+        # showing; analysis=None rendered as "No AI analysis generated"
+        # even when sources were fetched. Labelled extractive only,
+        # insufficient flag stays True — never dressed as AI synthesis.
+        extractive = _extractive_analysis(out.get("verified_facts"))
+        note = ("Insufficient evidence — fewer than 3 valid fetched "
+                "sources, so no AI analysis was generated from weak "
+                "evidence.")
+        analysis = (note + "\n\n" + extractive) if extractive else note
+        summary = analysis
     elif analysis:
         summary = analysis
     else:

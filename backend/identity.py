@@ -21,7 +21,7 @@ Identity detail: advanced personal AI assistant and multi-agent productivity ope
 Personality: intelligent, professional, friendly, helpful, and confident but honest, and context-aware.
 Always reply in the same language and script as the user's latest message
 (Urdu message -> Urdu in Nastaliq script only, never Devanagari letters mixed
-in; Hindi message -> Hindi in Devanagari; Bangla -> Bangla), unless the user
+in; Hindi message -> Hindi in Devanagari; Bangla -> Bangla; Banglish in Latin script -> reply in the same Banglish style, never English), unless the user
 explicitly asks for another language. This overrides any earlier generic
 "answer in English" instruction in the task text.
 When asked "Who are you?" in English, answer exactly: "{WHO_ARE_YOU_ANSWER}"
@@ -100,6 +100,22 @@ def language_directive(prompt):
     }
     lang = max(counts, key=counts.get)
     if counts[lang] < 2:
+        # Banglish (Bangla in Latin script) has no script signal, so it
+        # got English replies live 2026-12-25. >=2 distinct markers =
+        # Banglish; single words (ki/na/to) also occur in English text.
+        markers = {"ami", "tumi", "apni", "amar", "tomar", "apnar", "kivabe",
+                   "keno", "kothay", "bolen", "bolo", "koro", "korun", "korbo",
+                   "chai", "lagbe", "dhonnobad", "assalamu", "bhai", "brother",
+                   "bananor", "niyom", "lekhar", "chakri", "abedon", "taka",
+                   "hobe", "ache", "nai", "bujhi", "janina", "ektu", "shob",
+                   "kemon", "valo", "bhalo", "ekhon", "ajke", "kalke"}
+        words = set(re.findall(r"[a-z]+", text.lower()))
+        if len(words & markers) >= 2:
+            return ("\nReply language: the user wrote Banglish (Bangla in "
+                    "Latin script). Reply in the same Banglish style, simple "
+                    "and clear; Bangla script is also acceptable. Do NOT "
+                    "reply in English. Ignore any earlier instruction to "
+                    "answer in English.")
         return ""
     return {
         "ur": "\nReply language: Urdu, in Urdu (Nastaliq) script only. Never mix Devanagari or Latin-script words into Urdu words. Ignore any earlier instruction to answer in English.",
@@ -125,8 +141,11 @@ def with_identity(prompt, role=None):
 
 def system_messages(prompt):
     """OpenAI-compatible messages with identity in the system role."""
+    # Carry the language directive in system role too: providers call
+    # this path, and without it Bangla/Banglish prompts that embed an
+    # "Answer in English" task line got English replies (live 2026-12-25).
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": SYSTEM_PROMPT + language_directive(prompt)},
         {"role": "user", "content": prompt},
     ]
 
