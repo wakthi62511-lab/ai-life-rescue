@@ -268,7 +268,10 @@ CRISIS_EN = ["kill myself","kill my self","suicide","suicidal","end my life","en
   "ami morte chai","ami bachte chai na","nijeke sesh","jibon sesh","more jabo","more jete chai",
   "bisha khabo","golay dori","nijer khoti","ar banchbo na","benche thakte chai na"]
 DANGER_EN = ["someone is attacking","being attacked","house is on fire","fire in my house",
-  "can't breathe","cannot breathe","chest pain","bleeding heavily","overdose"]
+  "can't breathe","cannot breathe","chest pain","bleeding heavily","overdose",
+  # Banglish medical (2026-12-26: live chest-pain message missed here)
+  "buke betha","buk betha","shash nite kosto","shash nite parchi na",
+  "shash kosto","oggan hoye","onek rokto","rokto porche","heart attack"]
 CRISIS_BN = ["আত্মহত্যা","নিজেকে মেরে","মরে যেতে চাই","মরতে চাই","বাঁচতে চাই না",
   "বেঁচে থাকতে চাই না","নিজেকে শেষ","গলায় দড়ি","নিজের ক্ষতি","নিজেকে আঘাত",
   "জীবন শেষ","আর বাঁচব না","মরে যাব","মরে যাবো","বিষ খাবো","বিষ খাব",
@@ -299,7 +302,12 @@ def detect_crisis(text: str, country="BD"):
         crisis = False
     if not (crisis or danger): return None
     from backend.p0 import EMERGENCY
-    bn = any("\u0980" <= ch <= "\u09ff" for ch in t)
+    # Banglish counts as bn so the reply is not English (2026-12-26).
+    _banglish = {"ami","amar","tumi","apni","kivabe","keno","buke","buk",
+                 "betha","shash","kosto","parchi","oggan","rokto","chaise",
+                 "lagbe","korbo","hobe","ache","nai","ekhon","hothat"}
+    bn = (any("\u0980" <= ch <= "\u09ff" for ch in t)
+          or len(set(t.split()) & _banglish) >= 2)
     return {"crisis": True, "kind": "self_harm" if crisis else "immediate_danger",
       "language": "bn" if bn else "en", "country": country,
       "message_bn": "আপনি একা নন। এখনই 999 নম্বরে কল করুন অথবা কাছের হাসপাতালে যান। কথা বলতে: কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)। এই অ্যাপ জরুরি সেবায় যোগাযোগ করতে পারে না।",

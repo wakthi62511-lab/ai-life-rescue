@@ -374,3 +374,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .readDl dd{margin:0;overflow-wrap:anywhere}
 .readList{margin:8px 0;padding-left:20px;line-height:1.6;overflow-wrap:anywhere}
 @media(max-width:640px){.readDl{grid-template-columns:1fr}.readDl dt{margin-top:6px}}
+
+/* ===== faultfix 2026-12-26: sidebar + conv list ===== */
+.sidebar{overflow-x:hidden}
+.navAdvGroup{display:flex;flex-direction:column;gap:2px;margin-left:14px}
+body.collapsed .navAdvGroup{margin-left:0}
+.convItem{min-width:0}
+.convItem button:not(.convTitle){padding:4px 7px;font-size:12px;min-height:0;flex:0 0 auto}
+.convTitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

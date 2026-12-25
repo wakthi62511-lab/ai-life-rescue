@@ -113,7 +113,60 @@ TEXT_SIGNALS = [
      r"|\bchalu kore (?:dibe|dibo|debe|dicche)\b|চালু করে (?:দিবে|দেব|দিচ্ছে)"
      r"|\bbondho hoye jabe\b.{0,30}(?:\botp\b|\bpin\b)|বন্ধ হয়ে যাবে.{0,30}(?:ওটিপি|পিন)",
      25, "Promises to 'activate' add-money/account or threatens closure unless you act — classic impersonation script. Real providers never need your OTP to activate anything."),
+    # --- 2026-12-26 fault fix: fake-job fee/NID and direct NID asks
+    # scored low (job + fee + NID + OTP is the standard BD fake-job
+    # script; a real employer never collects fee/NID-photo/OTP up front).
+    (r"(?:\bjob\b|\bchakri\b|\bniog\b|\bniyog\b|চাকরি|নিয়োগ).{0,40}"
+     r"(?:\bfee\b|\btaka\b|\bnid\b|\botp\b|টাকা|এনআইডি|ওটিপি|ফি)"
+     r"|(?:\bfee\b|\bnid\b|এনআইডি).{0,40}(?:\bjob\b|\bchakri\b|চাকরি|নিয়োগ)",
+     35, "Job offer asks for fee/taka/NID/OTP — real jobs never collect a fee, NID photo or OTP before hiring. Verify on the company's official site/number."),
+    (r"(?:\bnid\b|এনআইডি|জাতীয় পরিচয়পত্র).{0,30}"
+     r"(?:\bchaise\b|\bchaiche\b|\bdao\b|\bdaw\b|\bpathan\b|\bpathao\b|\bdin\b|চাইছে|চেয়েছে|দাও|পাঠান|দিন)"
+     r"|(?:\bchaise\b|\bchaiche\b|চাইছে|চেয়েছে).{0,30}(?:\bnid\b|এনআইডি)",
+     40, "Asks you to send your NID — NID photo/number enables identity fraud. Do not send it to unknown people/pages; verify through official channels first."),
 ]
+
+
+def scam_score(text):
+    """(score 0-100, signals, official_domains_found) for chat safety.
+
+    Same TEXT_SIGNALS as the scam-check endpoint plus simple official-
+    domain detection, so safety_intent can warn inside chat without
+    duplicating patterns. Endpoint behaviour is unchanged."""
+    text = (text or "")[:5000]
+    low = text.lower()
+    score, signals = 0, []
+    for pattern, pts, msg in TEXT_SIGNALS:
+        if re.search(pattern, low):
+            score += pts; signals.append(msg)
+    urls = re.findall(r"https?://[^\s<>'\"]+", text)
+    urls += re.findall(r"www\.[^\s<>'\"]+", text, flags=re.I)
+    urls += re.findall(
+        r"(?<![\w@./-])(?:[a-z0-9-]+\.)+(?:com|net|org|xyz|top|site|online|"
+        r"info|io|me|link|click|live|shop|store|bd)(?:/[^\s<>'\"]*)?",
+        text, flags=re.I)
+    official, seen = [], set()
+    for raw in urls[:5]:
+        host = (urlparse(raw if "://" in raw else "https://" + raw)
+                .hostname or "").lower().rstrip(".")
+        if not host or host in seen:
+            continue
+        seen.add(host)
+        if host in OFFICIAL or any(host.endswith("." + d) for d in OFFICIAL):
+            official.append(host)
+            continue
+        if host in SHORTENERS:
+            score += 15; signals.append(f"Shortened link ({host}) hides the real destination.")
+        for like in LOOKALIKES:
+            if like in host:
+                score += 35; signals.append(f"Lookalike domain '{host}' imitates a real brand.")
+                break
+        for brand in BRANDS:
+            if brand in host:
+                score += 25
+                signals.append(f"'{brand}' appears in '{host}', but that is not {brand}'s official domain.")
+                break
+    return min(score, 100), signals, official
 
 
 class ScamIn(BaseModel):

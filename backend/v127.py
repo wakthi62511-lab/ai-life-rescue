@@ -23,6 +23,15 @@ from pydantic import BaseModel
 
 from backend.p0 import session_user
 from backend.identity import enforce_script
+try:
+    from backend.identity import is_banglish
+except Exception:  # older identity.py without the helper
+    def is_banglish(text):
+        markers = {"ami", "tumi", "apni", "amar", "apnar", "kivabe",
+                   "keno", "kothay", "korbo", "lagbe", "chakri", "taka",
+                   "hobe", "ache", "nai", "kemon", "bhalo", "ekhon"}
+        return len(set(re.findall(r"[a-z]+", (text or "").lower()))
+                   & markers) >= 2
 from backend.providers import generate as provider_generate
 from backend.websearch import search_web
 
@@ -160,7 +169,8 @@ async def ocr(request: Request, file: UploadFile = File(...)):
 BN_RE = re.compile(r"[\u0980-\u09FF]")
 HI_RE = re.compile(r"[\u0900-\u097F]")   # Devanagari (Hindi)
 UR_RE = re.compile(r"[\u0600-\u06FF]")   # Arabic script (Urdu)
-LANG_NAMES = {"bn": "Bangla", "en": "English", "hi": "Hindi", "ur": "Urdu"}
+LANG_NAMES = {"bn": "Bangla", "en": "English", "hi": "Hindi", "ur": "Urdu",
+              "banglish": "Banglish (Roman Bangla)"}
 
 @router.post("/api/v127/translate")
 def translate(body: Msg, request: Request):
@@ -177,6 +187,10 @@ def translate(body: Msg, request: Request):
             direction = "hi-en"
         elif UR_RE.search(text):
             direction = "ur-en"
+        elif is_banglish(text):
+            # Banglish auto-detect (2026-12-26): Latin-script Bangla was
+            # treated as English and "translated" into Bangla script.
+            direction = "banglish-en"
         else:
             direction = "en-bn"
         parts = direction.split("-")

@@ -553,7 +553,7 @@ def fetch_source(result, getter=None):
 STOP = {"the","a","an","and","or","of","to","in","on","for","with","what","how","why","when","latest","news","show","me","about","is","are","from","this","that",
         # Banglish function words (24 Dec: "Bangladesh e CV bananor niyom"
         # searched literally and returned generic Bangladesh country pages)
-        "e","er","te","ke","ta","ti","jonno","kore","hobe","chai","dorkar","kivabe","kemon","ache","ase","niye","theke","diye"}
+        "e","er","te","ke","ta","ti","jonno","kore","hobe","hobey","chai","dorkar","kivabe","kemon","ache","ase","niye","theke","diye"}
 # Small deterministic Bangla/Banglish -> English research-term map so a Bangla
 # query can still match English source pages (not translation, keyword only).
 BN_TERMS = {"গবেষণা":"research","কৃত্রিম":"artificial","বুদ্ধিমত্তা":"intelligence","প্রযুক্তি":"technology",
@@ -579,7 +579,12 @@ BN_TERMS = {"গবেষণা":"research","কৃত্রিম":"artificial"
  "resume":"resume","shikha":"learn","shikhte":"learn","tutorial":"guide",
  "বানানো":"make","বানানোর":"make","বানাতে":"make","বানাবো":"make",
  "নিয়ম":"guide","লেখার":"write","লিখতে":"write","সিভি":"cv","রিজুমে":"resume",
- "চাকরির":"job","আবেদন":"application","ফরম্যাট":"format","শিখতে":"learn"}
+ "চাকরির":"job","আবেদন":"application","ফরম্যাট":"format","শিখতে":"learn",
+ # Exam/education (2026-12-26 fault fix, merged WITH 24 Dec how-to terms)
+ "পরীক্ষা":"exam","porikkha":"exam","এসএসসি":"SSC","এইচএসসি":"HSC",
+ "বোর্ড":"board","board":"board","রুটিন":"routine","routine":"routine",
+ "বিশ্ববিদ্যালয়":"university","bisshobiddaloy":"university",
+ "ভর্তি":"admission","bhorti":"admission"}
 
 _BN_SUFFIXES = ("গুলোর","গুলো","দের","ের","তে","কে","য়","র","ে")
 def _bn_lookup(w):
@@ -588,9 +593,20 @@ def _bn_lookup(w):
         if w.endswith(suf) and len(w) > len(suf) + 1 and w[:-len(suf)] in BN_TERMS:
             return BN_TERMS[w[:-len(suf)]]
     return None
+_BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+def _norm_digits(s):
+    """Bangla digits -> 0-9 so ২০২৬ in a page matches 2026 in query."""
+    return (s or "").translate(_BN_DIGITS)
+def _in_hay(v, hay):
+    """Bangla terms match by substring (word-boundary breaks on
+    combining marks; বাংলাদেশের must count for বাংলাদেশ)."""
+    v = v.lower()
+    if re.search(r"[\u0980-\u09FF]", v):
+        return v in hay
+    return bool(re.search(r"\b" + re.escape(v) + r"\b", hay))
 def _terms(query):
     out=[]
-    for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", (query or "").lower()):
+    for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", _norm_digits(query).lower()):
         if w in STOP: continue
         mapped = _bn_lookup(w)
         if mapped:
@@ -605,7 +621,7 @@ def english_query(query):
     Search engines return far more/fresher results for English news terms;
     unmapped Bangla words are dropped, mapped ones kept in order."""
     words=[]
-    for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", (query or "").lower()):
+    for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", _norm_digits(query).lower()):
         if w in STOP: continue
         mapped = _bn_lookup(w)
         if mapped: words.append(mapped)
@@ -629,36 +645,50 @@ SYNONYMS = {"ai": ["ai", "artificial intelligence", "chatgpt", "gpt", "gemini", 
             "format": ["format", "template", "example", "sample", "guide"],
             "job": ["job", "career", "employment", "চাকরি"],
             "application": ["application", "apply", "আবেদন"],
-            "learn": ["learn", "tutorial", "guide", "course"]}
+            "learn": ["learn", "tutorial", "guide", "course"],
+            # Cross-script equivalents (26 Dec): Banglish/English query
+            # must match Bangla pages and vice versa.
+            "ssc": ["ssc", "এসএসসি"], "hsc": ["hsc", "এইচএসসি"],
+            "exam": ["exam", "পরীক্ষা", "porikkha"],
+            "bangladesh": ["bangladesh", "বাংলাদেশ"],
+            "dhaka": ["dhaka", "ঢাকা"],
+            "board": ["board", "বোর্ড"], "routine": ["routine", "রুটিন"]}
 def _relevant(query, title, excerpt):
     # v10.1: synonym groups (ai~artificial intelligence, news~announcement)
     # and a month+year date counts as ONE evidence group, so a dated AI
     # article is relevant while an undated homepage still is not.
-    raw = [w for w in re.findall(r"[a-z0-9]{2,}", (query or "").lower())]
-    terms = [t for t in _terms(query) if t not in ("official","website","site","homepage","online")]
+    raw = [w for w in re.findall(r"[a-z0-9]{2,}", _norm_digits(query).lower())]
+    terms = [t for t in _terms(query) if t.lower() not in ("official","website","site","homepage","online")]
+    seen, deduped = set(), []
+    for t in terms:
+        if t.lower() not in seen:
+            seen.add(t.lower()); deduped.append(t)
+    terms = deduped
     for w in ("news", "latest"):
         if w in raw and w not in terms: terms.append(w)
     if not terms:
         return True, []
-    hay = " " + (title + " " + excerpt).lower() + " "
+    hay = " " + _norm_digits((title or "") + " " + (excerpt or "")).lower() + " "
     # Proper-noun terms (Bangladesh/Dhaka from BN map) are REQUIRED for
     # news-style queries: generic pages containing only 'news/today' are
     # not relevant. BUT a core-topic hit satisfies it (24 Dec live proof:
     # Purdue/Indeed CV guides fetched fine, then were rejected only for
     # not literally saying "Bangladesh" — fetched count stayed 0).
-    required = [t.lower() for t in terms if t[:1].isupper()]
+    required = [t.lower() for t in terms if t in ("Bangladesh", "Dhaka")]
     if (required and not _core_hits(query, title, excerpt)
-            and not any(re.search(r"\b" + re.escape(r) + r"\b", hay) for r in required)):
+            and not any(_in_hay(v, hay) for r in required
+                        for v in SYNONYMS.get(r, [r]))):
         return False, []
     hits, date_terms = [], []
     for t in terms:
-        if re.fullmatch(r"(19|20)\d\d", t) or t in SYNONYMS and t in (
+        tl = t.lower()
+        if re.fullmatch(r"(19|20)\d\d", tl) or tl in SYNONYMS and tl in (
                 "december", "january", "february", "march", "april", "may", "june",
                 "july", "august", "september", "october", "november"):
-            date_terms.append(t); continue
-        if any(re.search(r"\b" + re.escape(v) + r"\b", hay) for v in SYNONYMS.get(t, [t])):
+            date_terms.append(tl); continue
+        if any(_in_hay(v, hay) for v in SYNONYMS.get(tl, [tl])):
             hits.append(t)
-    if date_terms and any(re.search(r"\b" + re.escape(v) + r"\b", hay)
+    if date_terms and any(_in_hay(v, hay)
                           for t in date_terms for v in SYNONYMS.get(t, [t])):
         hits.append("date:" + "/".join(date_terms))
     groups = len([t for t in terms if t not in date_terms]) + (1 if date_terms else 0)
@@ -693,10 +723,9 @@ def _core_terms(query):
     return out
 
 def _core_hits(query, title, snippet, url=""):
-    hay = " " + (title + " " + snippet + " " + url).lower() + " "
+    hay = " " + _norm_digits((title or "") + " " + (snippet or "") + " " + (url or "")).lower() + " "
     return [t for t in _core_terms(query)
-            if any(re.search(r"\b" + re.escape(v) + r"\b", hay)
-                   for v in SYNONYMS.get(t, [t]))]
+            if any(_in_hay(v, hay) for v in SYNONYMS.get(t, [t]))]
 
 def _howto_variants(query):
     """Targeted search phrasings for Bangla/Banglish how-to intent.
@@ -961,8 +990,9 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
             "verification_method": VERIFY_METHOD,
             "engine": provider or "unknown provider",
             "error": None,
-            "summary": ("Insufficient evidence — only %d valid fetched source(s); "
-                        "at least 3 are required, so no conclusion is drawn." % fetched)
+            "summary": ("Jotheshto bhalo source pawa jay nai, tai nishchit "
+                        "uttor dewa jacche na. Ja pawa geche niche ache — "
+                        "official jaygay check kore nishchit hon.")
                        if insufficient else None}
 
 
