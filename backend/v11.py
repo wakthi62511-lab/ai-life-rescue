@@ -181,6 +181,16 @@ def _generate(cid, message, model_req, language, attachment_ids):
         _safety = None
     if _safety:
         return _safety[0], "safety-override", None
+    # Deterministic beginner tasks (2026-12-26 faultfix2): simple linear
+    # equation + make-me-a-CV template in the user's own language style.
+    # Free models mirrored language unreliably and garbled Banglish CVs.
+    try:
+        from backend.task_intent import task_override
+        _task = task_override(message)
+    except Exception:
+        _task = None
+    if _task:
+        return _task[0], f"task-{_task[1]}", None
     hit = detect_crisis(message)
     if hit:
         return (hit["message_bn"] if hit["language"] == "bn" else hit["message_en"]), "crisis-card", hit

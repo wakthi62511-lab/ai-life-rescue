@@ -259,8 +259,12 @@ def _search_web_uncached(query, max_n=5, merge=False):
                     return results, tried
                 collected.extend(results)
                 # 3 good sources = enough evidence; do not wait out a
-                # hung provider for a 4th/5th (that wait was the 1-min bug)
-                if len(_dedupe(collected, max_n)) >= min(max_n, 3):
+                # hung provider for a 4th/5th (that wait was the 1-min bug).
+                # news.google.com redirect wrappers do not count: they
+                # cannot be fetched and starved direct sources live.
+                _direct = [r for r in _dedupe(collected, max_n)
+                           if "news.google.com" not in (r.get("url") or "")]
+                if len(_direct) >= min(max_n, 3):
                     break
         except Exception:
             pass  # race deadline hit: use whatever already arrived
@@ -603,7 +607,7 @@ def _in_hay(v, hay):
     v = v.lower()
     if re.search(r"[\u0980-\u09FF]", v):
         return v in hay
-    return bool(re.search(r"\b" + re.escape(v) + r"\b", hay))
+    return bool(re.search(r"(?<![a-z0-9])" + re.escape(v) + r"(?![a-z0-9])", hay))
 def _terms(query):
     out=[]
     for w in re.findall(r"[a-z0-9]{2,}|[\u0980-\u09FF]{2,}", _norm_digits(query).lower()):
@@ -679,6 +683,14 @@ def _relevant(query, title, excerpt):
             and not any(_in_hay(v, hay) for r in required
                         for v in SYNONYMS.get(r, [r]))):
         return False, []
+    # Specific topic terms (ssc/hsc/cv...) must actually hit: a generic
+    # synonym hit ("exam" on a Microsoft certification page) is not
+    # evidence for a Bangladesh SSC query (live fault 2026-12-26).
+    _specific = [t for t in _core_terms(query)
+                 if t not in ("exam", "routine", "board", "result")]
+    if _specific and not any(
+            _in_hay(v, hay) for t in _specific for v in SYNONYMS.get(t, [t])):
+        return False, []
     hits, date_terms = [], []
     for t in terms:
         tl = t.lower()
@@ -701,7 +713,10 @@ _HOWTO_RAW = ("banano","bananor","banate","banabo","niyom","niyam","kivabe",
 _NEWS_RAW = ("news","khobor","ajker","today","latest","খবর","আজকের","সর্বশেষ")
 _PLACE_TERMS = {"bangladesh","dhaka","বাংলাদেশ","ঢাকা"}
 _GENERIC_TERMS = {"make","write","guide","format","learn","how","what","news",
-                  "today","latest","now","official","website","site"}
+                  "today","latest","now","official","website","site",
+                  # question words mapped from Banglish (kobe->when etc.)
+                  # are never topic evidence a source must contain
+                  "when","where","why","who","which","date","time"}
 
 def _is_howto(query):
     low = " " + (query or "").lower() + " "
@@ -751,11 +766,35 @@ def _howto_variants(query):
         out.append(q)  # original phrasing last, never first for how-to
     return list(dict.fromkeys(out))[:4]
 
+_EXAM_RE = re.compile(r"\b(ssc|hsc|এসএসসি|এইচএসসি)\b", re.I)
+def _exam_variants(query):
+    """Bangladesh SSC/HSC exam/routine: official board sources first,
+    Bangla phrasing included. Generic expansion sent announcement/news
+    variants and retrieved Microsoft exam pages (live fault 2026-12-26)."""
+    q = re.sub(r"\s+", " ", (query or "")).strip()
+    low = _norm_digits(q).lower()
+    exam = "HSC" if re.search(r"hsc|এইচএসসি", low) else "SSC"
+    bn_exam = "এইচএসসি" if exam == "HSC" else "এসএসসি"
+    year_m = re.search(r"(20\d\d)", low)
+    year = year_m.group(1) if year_m else ""
+    bn_year = year.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+    out = [
+        f"{exam} exam {year} Bangladesh education board routine".replace("  ", " ").strip(),
+        f"site:dhakaeducationboard.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
+        f"site:educationboard.gov.bd {exam} exam {year}".replace("  ", " ").strip(),
+        f"{bn_exam} পরীক্ষা {bn_year} রুটিন বোর্ড".replace("  ", " ").strip(),
+        q,
+    ]
+    return list(dict.fromkeys(x for x in out if x))[:5]
+
 def expand_query(query):
     """v10.1 deterministic query variants for generic/news queries.
     Original first; synonyms + announcement/release phrasing after."""
     q = re.sub(r"\s+", " ", (query or "")).strip()
     if not q: return []
+    if _EXAM_RE.search(_norm_digits(q)) and re.search(
+            r"exam|porikkha|পরীক্ষা|routine|রুটিন|kobe|when|date|তারিখ", q, re.I):
+        return _exam_variants(q)
     if _is_howto(q):
         # 24 Dec defect: how-to queries got "announcement/release/news"
         # variants and returned generic country pages. Targeted instead.
@@ -802,6 +841,19 @@ def _candidate_rank(query, r):
     score += 6 * len(core)
     if _core_terms(query) and not core:
         score -= 8  # generic place/topic page: fetch budget goes elsewhere
+    host = (urlparse(url).hostname or "").lower()
+    if host == "news.google.com":
+        score -= 15  # redirect wrapper: fetch returns 429/no text
+    if host.endswith(".bd"):
+        score += 4
+    if _EXAM_RE.search(_norm_digits(query or "")):
+        if host.endswith(".gov.bd") or "educationboard" in host:
+            score += 12  # official board source for SSC/HSC query
+        elif host.endswith((".ac.bd", ".edu.bd")) or "bangladesh" in host:
+            score += 4
+        if any(v in host for v in ("microsoft.com", "learn.microsoft",
+                                   "cisco.com", "aws.amazon", "google.com/certification")):
+            score -= 12  # vendor certification exam != Bangladesh board exam
     return -score
 
 
@@ -816,7 +868,88 @@ def extract_urls(text):
         if u not in urls: urls.append(u)
     return urls[:5]
 
-def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=18):
+
+# ---------------- TinyFish fallback (optional, free Hobby only) ----------------
+# Verified 2026-12-26 against docs.tinyfish.ai: TinySearch
+# GET https://api.search.tinyfish.ai?query=... and TinyFetch
+# POST https://api.fetch.tinyfish.ai {"urls":[...],"format":"markdown"},
+# auth header X-API-Key (never Authorization: Bearer). Free limits:
+# TinySearch 30/min + 500/hr, TinyFetch 150 URLs/min + 1000 URLs/day,
+# resetting 00:00 UTC; beyond limit requests are refused (429) and we
+# fall back honestly. TinyAgent/TinyBrowser/TinyResearch are paid-wallet
+# products and are NEVER called here. No key in env = adapter disabled,
+# behaviour unchanged. The key is read from env only, never logged.
+_TINYFISH_CACHE = {}
+
+def _tinyfish_key():
+    return (os.environ.get("TINYFISH_API_KEY") or "").strip()
+
+def _tinyfish_http(method, url, headers, params=None, json_body=None, timeout=8):
+    import requests as _rq
+    if method == "GET":
+        return _rq.get(url, headers=headers, params=params, timeout=timeout)
+    return _rq.post(url, headers=headers, json=json_body, timeout=timeout)
+
+def _tinyfish_search(query, max_n=8, http=None):
+    """TinySearch candidates [{url,title,snippet,provider}] or [] on any
+    failure (no key / 429 limit / error) — never raises, never logs key."""
+    key = _tinyfish_key()
+    if not key and http is None:
+        return []
+    ck = ("search", " ".join((query or "").lower().split()))
+    hit = _TINYFISH_CACHE.get(ck)
+    if hit and hit[0] > time.time():
+        return [dict(x) for x in hit[1]]
+    try:
+        resp = (http or _tinyfish_http)(
+            "GET", "https://api.search.tinyfish.ai",
+            headers={"X-API-Key": key},
+            params={"query": query[:2000], "location": "BD", "language": "en"},
+            timeout=8)
+        if getattr(resp, "status_code", 0) != 200:
+            return []  # 429 free-limit / auth / server: honest fallback
+        data = resp.json() or {}
+    except Exception:
+        return []
+    out = []
+    for r in (data.get("results") or [])[:max_n]:
+        url = (r.get("url") or "").strip()
+        if url.startswith(("http://", "https://")):
+            out.append({"url": url, "title": _clean(r.get("title"), 200) or url,
+                        "snippet": _clean(r.get("snippet"), 500),
+                        "provider": "TinyFish TinySearch"})
+    if out:
+        _TINYFISH_CACHE[ck] = (time.time() + 600, out)
+    return out
+
+def _tinyfish_fetch_map(urls, http=None):
+    """TinyFetch up to 5 URLs -> {url: result}. {} on any failure.
+    Counts against free 1000 URLs/day; one batch per research call."""
+    key = _tinyfish_key()
+    urls = [u for u in (urls or []) if u.startswith(("http://", "https://"))][:5]
+    if not urls or (not key and http is None):
+        return {}
+    try:
+        resp = (http or _tinyfish_http)(
+            "POST", "https://api.fetch.tinyfish.ai",
+            headers={"X-API-Key": key, "Content-Type": "application/json"},
+            json_body={"urls": urls, "format": "markdown", "ttl": 3600,
+                       "per_url_timeout_ms": 15000},
+            timeout=25)
+        if getattr(resp, "status_code", 0) != 200:
+            return {}
+        data = resp.json() or {}
+    except Exception:
+        return {}
+    out = {}
+    for r in data.get("results") or []:
+        if r.get("url") and (r.get("text") or ""):
+            out[r["url"]] = r
+            if r.get("final_url"):
+                out[r["final_url"]] = r
+    return out
+
+def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=18, _tinyfish_http=None):
     """Search + fetch each source individually with QC (v9.3) and v10.1
     generic-query rescue: expanded query variants, up to 20 candidates
     merged across providers, article-like ranking, retry with the next
@@ -860,6 +993,14 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         # whole fetch budget; 0 relevant pages were ever fetched).
         _kept=[]
         for r in candidates:
+            if (not r.get("direct")
+                    and (urlparse(r.get("url","")).hostname or "") == "news.google.com"):
+                # Redirect wrapper: fetch returns 429/no text and burned
+                # the whole fetch budget live (fetched 0). Direct sources
+                # from other providers/variants are fetched instead.
+                rejected.append({"url": r.get("url",""), "title": r.get("title",""),
+                                 "reason": "news redirect link, direct source preferred"})
+                continue
             if (not r.get("direct") and _core_terms(query)
                     and not _core_hits(query, r.get("title",""), r.get("snippet",""), r.get("url",""))):
                 rejected.append({"url": r.get("url",""), "title": r.get("title",""),
@@ -867,6 +1008,10 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                                            + "/".join(_core_terms(query)) + " in title/snippet"})
                 continue
             _kept.append(r)
+        if len(_kept) < 3 and len(candidates) > len(_kept):
+            _rest = [r for r in candidates if r not in _kept]
+            _rest.sort(key=lambda r: _candidate_rank(query, r))
+            _kept = _kept + _rest[:3 - len(_kept)]
         candidates=_kept
         _sorted=sorted(candidates, key=lambda r: _candidate_rank(query, r))
         _pref={}
@@ -959,6 +1104,65 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
             continue
         empty_variants = 0
         process(new)
+    if fetched_count() == 0 and (_tinyfish_key() or _tinyfish_http is not None):
+        try:
+            _tf_candidates = []
+            for _v in (variants[:2] or [query]):
+                _tf_candidates.extend(_tinyfish_search(_v, 8, http=_tinyfish_http))
+                if _tf_candidates:
+                    break
+            _tf_fresh = fresh(_tf_candidates)
+            if _tf_fresh:
+                _tf_map = _tinyfish_fetch_map(
+                    [r["url"] for r in _tf_fresh], http=_tinyfish_http)
+                if _tf_map:
+                    def _tf_getter(url, timeout=5, headers=None):
+                        hit = _tf_map.get(url)
+                        if not hit:
+                            raise ConnectionError("TinyFetch returned no text for this URL")
+                        import html as _html
+                        class _Page:
+                            status_code = 200
+                            text = ("<html><head><title>"
+                                    + _html.escape(hit.get("title") or "")
+                                    + "</title></head><body><p>"
+                                    + _html.escape(hit.get("text") or "")
+                                    + "</p></body></html>")
+                        return _Page()
+                    fetch_attempts = min(fetch_attempts, MAX_FETCH - 5)
+                    _saved_getter = getter
+                    getter = _tf_getter
+                    try:
+                        process(_tf_fresh)
+                    finally:
+                        getter = _saved_getter
+                    # Safety net: any citation still not fetch_ok but with
+                    # TinyFetch text gets relevance-checked and upgraded.
+                    if fetched_count() == 0:
+                        for _c in citations:
+                            _hit = _tf_map.get(_c.get("url"))
+                            if _hit and not _c.get("fetch_ok"):
+                                _excerpt = _clean(_hit.get("text"), 4000)
+                                _ok, _hits = _relevant(query, _hit.get("title") or _c.get("title", ""), _excerpt)
+                                if _ok and len(_excerpt) >= 120:
+                                    _c.update(fetch_ok=True, excerpt=_excerpt,
+                                              title=_hit.get("title") or _c.get("title"),
+                                              published_date=_hit.get("published_date"),
+                                              provider="TinyFish TinyFetch",
+                                              fetch_error=None,
+                                              paragraphs=[_excerpt],
+                                              headings=[], statistics=[], quotes=[],
+                                              author=_hit.get("author"),
+                                              updated_date=None,
+                                              excerpt_source="tinyfish markdown")
+                                    try:
+                                        _c["quality"] = assess_source_quality(_c, query)
+                                    except Exception:
+                                        _c["quality"] = None
+                    if fetched_count() > 0 and "TinyFish TinySearch+TinyFetch" not in providers_used:
+                        providers_used.append("TinyFish TinySearch+TinyFetch")
+        except Exception:
+            pass  # fallback must never break honest insufficient result
     base["providers_tried"] = tried_all
     base["search_results_count"] = total_results + len(direct)
     base["unique_sources_count"] = len(seen_keys)
