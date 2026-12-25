@@ -100,7 +100,8 @@ _BANGLISH_MARKERS = {"ami", "tumi", "apni", "amar", "tomar", "apnar",
                      "bujhi", "janina", "ektu", "shob", "kemon", "valo",
                      "bhalo", "ekhon", "ajke", "kalke", "betha", "kosto",
                      "chaise", "shash", "buke", "parchi", "hocche", "kina",
-                     "karon", "kobe", "porikkha", "diben", "pathan", "dao"}
+                     "karon", "kobe", "porikkha", "diben", "pathan", "dao",
+                     "hole", "koto", "banai", "banao", "likhe", "jonno"}
 
 
 def is_banglish(text):
