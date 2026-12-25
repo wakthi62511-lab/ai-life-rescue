@@ -89,6 +89,12 @@ class CvIn(BaseModel):
 def build_cv(b: CvIn):
     if not b.name.strip():
         raise HTTPException(400, "name is required")
+    # NID/passport/bank values never belong in a CV (Bundle3): redact
+    # them from every field instead of printing them.
+    from backend.audit_guard import redact_pii
+    for _f in ("name", "title", "email", "phone", "location", "summary",
+               "skills", "experience", "education", "languages"):
+        setattr(b, _f, redact_pii(getattr(b, _f) or ""))
     skills = [s.strip() for s in re.split(r"[,\n]", b.skills) if s.strip()][:30]
     exp = []
     for line in _lines(b.experience, 20):
@@ -173,7 +179,10 @@ def build_invoice(b: InvoiceIn):
         raise HTTPException(400, "discount is bigger than subtotal + tax")
     number = "INV-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:4].upper()
     cur = (b.currency.strip() or "BDT")[:8]
-    text = [f"INVOICE {number}", f"Date: {date.today().isoformat()}"]
+    # DRAFT watermark line (Bundle3): generated invoices are drafts
+    # from user-typed data, never official payment proof.
+    from backend.audit_guard import bn_format
+    text = [f"DRAFT INVOICE {number}", f"Date: {date.today().isoformat()}"]
     if b.due_date:
         text.append(f"Due: {b.due_date}")
     if b.seller.strip():
@@ -193,8 +202,11 @@ def build_invoice(b: InvoiceIn):
         text += ["", b.notes.strip()]
     return {"invoice_number": number, "items": rows, "subtotal": subtotal,
             "tax": tax, "discount": b.discount, "total": total,
-            "currency": cur, "text": "\n".join(text),
-            "note": "Check tax rules yourself — this maker only does the math."}
+            "total_bn_format": bn_format(total),
+            "currency": cur, "text": "\n".join(text), "draft": True,
+            "note": ("DRAFT — built only from what you typed; not "
+                     "official payment proof. Math is computed in code. "
+                     "Check tax rules yourself.")}
 
 
 # ---------------------------------------------------------------- study

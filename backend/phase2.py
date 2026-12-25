@@ -344,7 +344,7 @@ def _extractive_analysis(verified_facts):
     if not facts:
         return None
     lines = [f"[{v['n']}] {str(v['fact_excerpt']).strip()[:300]}" for v in facts]
-    return "Extractive summary — AI unavailable:\n" + "\n".join(lines)
+    return "Pawa source theke sorasori totho / Directly from found sources:\n" + "\n".join(lines)
 
 class DeepResearchIn(BaseModel): query: str; max_sources: int = 5
 def ddg_search(query, max_n=5):
@@ -383,6 +383,10 @@ def _research_plain(query):
             "rescue": ("Internet check kore abar try korun, ba question-ta "
                        "aro clear kore likhun (board er nam, year)."),
             "not_found": "Ei bishoye clear totho pawa jay nai.",
+            "check_official": ("Kichu totho source-e clear pawa jay "
+                               "nai, tai ogulo nishchit bole dhora "
+                               "hocche na. Official board/website-e "
+                               "check kore nishchit hon."),
         }
     return {
         "insufficient": ("Not enough good sources were found, so a sure "
@@ -394,12 +398,40 @@ def _research_plain(query):
         "rescue": ("Check your internet and try again, or write the "
                    "question more clearly (board name, year)."),
         "not_found": "No clear information was found on this yet.",
+        "check_official": ("Some points were not clear in the "
+                           "sources, so they are not treated as "
+                           "certain. Please check the official "
+                           "board/website to be sure."),
     }
 
 
 @router.post("/api/research/deep")
 def deep_research(b: DeepResearchIn):
     ensure_init()
+    # Per-user daily research quota (Bundle3): deep research is the
+    # most quota-expensive path; generous limit, owner/admin exempt.
+    try:
+        from backend.audit_guard import (quota_check_and_count,
+                                         quota_message, style_of)
+        from backend.hardening import current_user, is_admin
+        _cu = current_user() or {}
+        _qc = db()
+        _allowed, _used, _limit = quota_check_and_count(
+            _qc, _uid(), "research",
+            exempt=is_admin() or _cu.get("username") == "vendaje")
+        _qc.close()
+        if not _allowed:
+            return {"query": b.query, "live": False, "sources": [],
+                    "citations": [], "verified_facts": [],
+                    "analysis": None,
+                    "summary": quota_message("research", _limit,
+                                             style_of(b.query)),
+                    "insufficient_evidence": True,
+                    "quota_limit": _limit,
+                    "rescue": quota_message("research", _limit,
+                                            style_of(b.query))}
+    except Exception:
+        pass  # quota must never break research
     plain = _research_plain(b.query)
     out = research_live(b.query, max(1, min(b.max_sources, 8)))
     if not out["live"]:
@@ -411,6 +443,7 @@ def deep_research(b: DeepResearchIn):
                 "unique_sources_count": out.get("unique_sources_count", 0),
                 "fetched_pages_count": out.get("fetched_pages_count", 0),
                 "rejected_sources": out.get("rejected_sources", []),
+                "retrieval_diagnostic": out.get("retrieval_diagnostic"),
                 "insufficient_evidence": True,
                 "rescue": plain["rescue"]}
     citations = out["citations"]
@@ -448,7 +481,11 @@ def deep_research(b: DeepResearchIn):
     from backend.websearch import verify_claims
     verification = verify_claims(analysis or "", citations)
     if analysis and not verification["passed"]:
-        analysis += "\n\nVerification note: unsupported claim(s) detected and not relied on: " + "; ".join(u["claim"] for u in verification["unsupported_claims"])
+        # Plain user wording only (live fault: "Verification note:
+        # unsupported claim(s) removed/flagged: 1" jargon in summary).
+        # Claim-level detail stays in the internal verification dict.
+        if plain["check_official"] not in analysis:
+            analysis += "\n\n" + plain["check_official"]
         summary = analysis
     report = {"research_question": b.query, "executive_summary": summary,
               "key_findings": out["verified_facts"],
@@ -477,6 +514,7 @@ def deep_research(b: DeepResearchIn):
             "unique_sources_count": out.get("unique_sources_count", 0),
             "fetched_pages_count": out.get("fetched_pages_count", 0),
             "rejected_sources": out.get("rejected_sources", []),
+            "retrieval_diagnostic": out.get("retrieval_diagnostic"),
             "insufficient_evidence": bool(out.get("insufficient_evidence")),
             "rescue": plain["rescue"] if out.get("insufficient_evidence") else None,
             "contradictions": out.get("contradictions", []), "confidence": out.get("confidence"),
@@ -490,16 +528,67 @@ def create_pdf(b: PdfIn):
         from fpdf import FPDF
     except Exception:
         raise HTTPException(503, "fpdf2 not installed: pip install fpdf2")
+    # Bangla/Unicode: latin-1 replace turned Bangla into "?" (audit
+    # fault). Embed a host Bengali/DejaVu TTF when present; shaping via
+    # uharfbuzz when available. No font -> honest .txt download instead
+    # of a garbled PDF. A .txt copy is always saved for Bangla text.
+    from backend.audit_guard import find_bangla_font, needs_unicode_font
+    unicode_needed = needs_unicode_font(b.title + b.content)
+    font_path = find_bangla_font() if unicode_needed else None
+    base = re.sub(r"[^A-Za-z0-9_-]+", "-", b.title).strip("-") or "document"
+    txt_name = base + ".txt"
+    if unicode_needed:
+        tpath = safe(txt_name, write=True)
+        tpath.parent.mkdir(parents=True, exist_ok=True)
+        tpath.write_text(b.title + "\n\n" + b.content, encoding="utf-8")
+        if not font_path:
+            log("pdf_create_txt_fallback", txt_name)
+            return {"ok": True, "path": txt_name, "format": "txt",
+                    "size": tpath.stat().st_size,
+                    "download": f"/api/files/download?path={txt_name}",
+                    "note": ("Bangla PDF font server-e nai, tai garbled "
+                             "PDF na baniye .txt dilam — lekha thik ache. "
+                             "Browser theke print/save-as-PDF korle Bangla "
+                             "thik thakbe.")}
     pdf = FPDF(); pdf.set_auto_page_break(True, 15); pdf.add_page()
-    pdf.set_font("helvetica", "B", 16)
-    pdf.multi_cell(0, 9, b.title.encode("latin-1", "replace").decode("latin-1"))
-    pdf.ln(4); pdf.set_font("helvetica", "", 11)
-    pdf.multi_cell(0, 6, b.content.encode("latin-1", "replace").decode("latin-1"))
-    name = (re.sub(r"[^A-Za-z0-9_-]+", "-", b.title).strip("-") or "document") + ".pdf"
+    shaping = False
+    if font_path:
+        pdf.add_font("alruni", "", font_path)
+        # Bengali fonts often lack Latin glyphs (mixed CV text dropped
+        # English letters in smoke test): DejaVu as fallback face.
+        _dejavu = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        if font_path != _dejavu and os.path.isfile(_dejavu):
+            try:
+                pdf.add_font("alrlatin", "", _dejavu)
+                pdf.set_fallback_fonts(["alrlatin"])
+            except Exception:
+                pass
+        try:
+            pdf.set_text_shaping(True); shaping = True
+        except Exception:
+            shaping = False
+        pdf.set_font("alruni", "", 16)
+        pdf.multi_cell(0, 9, b.title)
+        pdf.ln(4); pdf.set_font("alruni", "", 11)
+        pdf.multi_cell(0, 6, b.content)
+    else:
+        pdf.set_font("helvetica", "B", 16)
+        pdf.multi_cell(0, 9, b.title.encode("latin-1", "replace").decode("latin-1"))
+        pdf.ln(4); pdf.set_font("helvetica", "", 11)
+        pdf.multi_cell(0, 6, b.content.encode("latin-1", "replace").decode("latin-1"))
+    name = base + ".pdf"
     path = safe(name, write=True); path.parent.mkdir(parents=True, exist_ok=True); pdf.output(str(path))
     log("pdf_create", name)
-    return {"ok": True, "path": name, "size": path.stat().st_size,
-            "download": f"/api/files/download?path={name}"}
+    out = {"ok": True, "path": name, "format": "pdf",
+           "size": path.stat().st_size,
+           "download": f"/api/files/download?path={name}"}
+    if unicode_needed:
+        out["txt_download"] = f"/api/files/download?path={txt_name}"
+        out["note"] = ("Bangla font embedded"
+                       + (" with text shaping." if shaping else
+                          "; conjunct shaping may vary by viewer — "
+                          ".txt copy-o dilam, lekha sekhane nishchit thik."))
+    return out
 @router.post("/api/documents/pdf/read")
 async def read_pdf(file: UploadFile = File(...)):
     try:
@@ -513,6 +602,8 @@ async def read_pdf(file: UploadFile = File(...)):
     if raw[:5] != b"%PDF-": raise HTTPException(400, "Not a PDF file")
     try:
         reader = PdfReader(io.BytesIO(raw))
+        if len(reader.pages) > 100:
+            raise HTTPException(400, "PDF has too many pages (max 100)")
         pages = [(p.extract_text() or "") for p in reader.pages]
     except Exception as e:
         raise HTTPException(400, f"Could not read PDF: {str(e)[:200]}")
@@ -541,6 +632,15 @@ def builder_templates():
 @router.post("/api/builder/website")
 def build_website(b: SiteIn):
     ensure_init()
+    # Phishing guard (Bundle3): no brand-impersonating credential pages.
+    # Generated sites have no form fields by design and preview is
+    # sandboxed; this blocks name/block text that impersonates a
+    # bKash/Nagad/bank/govt login. Own business page stays allowed.
+    from backend.audit_guard import builder_phishing_block, phishing_reply
+    _block = builder_phishing_block(
+        b.name, [x.heading + " " + x.text + " " + x.button for x in b.blocks])
+    if _block:
+        raise HTTPException(400, phishing_reply(b.name))
     if len(b.name.strip()) < 2: raise HTTPException(400, "Site name required (at least 2 characters)")
     if not b.blocks or not any((x.heading.strip() or x.text.strip()) for x in b.blocks):
         raise HTTPException(400, "Add at least one block with a heading or text")
@@ -600,6 +700,9 @@ class AppIn(BaseModel): name: str; description: str = ""; kind: str = "fastapi"
 @router.post("/api/builder/app")
 def build_app(b: AppIn):
     ensure_init()
+    from backend.audit_guard import builder_phishing_block, phishing_reply
+    if builder_phishing_block(b.name, [b.description]):
+        raise HTTPException(400, phishing_reply(b.name + " " + b.description))
     if b.kind not in ("fastapi", "html"): raise HTTPException(400, "kind must be fastapi|html")
     if len(b.name.strip()) < 2: raise HTTPException(400, "App name required (at least 2 characters)")
     slug = re.sub(r"[^a-z0-9]+", "-", b.name.lower()).strip("-") or "app"

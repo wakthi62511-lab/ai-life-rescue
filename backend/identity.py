@@ -104,9 +104,20 @@ _BANGLISH_MARKERS = {"ami", "tumi", "apni", "amar", "tomar", "apnar",
                      "hole", "koto", "banai", "banao", "likhe", "jonno"}
 
 
+_SHORT_BANGLISH_RE = re.compile(
+    r"^\s*(kmn|kemon)\s+(aso|acho|achen)|ki\s+kor(o|cho|chen)|"
+    r"ki\s+khobor|valo\s+(aso|acho|achen)|bhalo\s+(aso|acho|achen)|"
+    r"bujhi\s+na|bujhte\s+parchi\s+na|assalamu\s+alaikum|"
+    r"dhonnobad|thik\s+ache", re.I)
+
+
 def is_banglish(text):
     """True when >=2 distinct Banglish markers appear (single words like
-    ki/na/to also occur in English text, so they never count alone)."""
+    ki/na/to also occur in English text, so they never count alone).
+    Known short phrases ("kmn aso", "bujhi na") count on their own —
+    they were classified English and answered in English (audit)."""
+    if _SHORT_BANGLISH_RE.search(text or ""):
+        return True
     words = set(re.findall(r"[a-z]+", (text or "").lower()))
     return len(words & _BANGLISH_MARKERS) >= 2
 

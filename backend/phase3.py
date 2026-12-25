@@ -184,6 +184,14 @@ def voice_command(b:VoiceIn):
         rest=t[len("remember"):].strip(" :"); intent="remember"
         if "=" in rest: k,v=[x.strip() for x in rest.split("=",1)]
         else: k,v="voice-note",rest
+        from backend.audit_guard import memory_secret_reason
+        _secret = memory_secret_reason(k, v)
+        if _secret:
+            result = ("Refused: " + _secret + ". OTP/PIN/password/NID "
+                      "kokhono memory-te rakha hoy na.")
+            vid=uuid.uuid4().hex[:12]; c=db()
+            c.execute("INSERT INTO voice_history(id,transcript,intent,result,created,user_id) VALUES(?,?,?,?,?,?)",(vid,t,intent,result,now(),_uid())); c.commit(); c.close()
+            return {"transcript":t,"intent":intent,"result":result,"needs_confirm":False}
         c=db(); c.execute("INSERT INTO memory(id,key,value,category,created,updated,user_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value,updated=excluded.updated",
             (uuid.uuid4().hex[:12],k,v,"voice",now(),now(),_uid())); c.commit(); c.close(); result=f"Remembered {k}"
     elif any(k in low for k in ["research","search"]):

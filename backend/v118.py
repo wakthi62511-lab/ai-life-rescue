@@ -316,6 +316,11 @@ def prayer_times(b: PrayerIn):
     return {"date": day.isoformat(), "latitude": b.latitude,
             "longitude": b.longitude, "timezone_offset": b.timezone_offset,
             "times": times,
+            "method": ("Hanafi (Asr factor 2)" if b.asr_factor == 2
+                       else "Shafi'i (Asr factor 1)"),
+            "location_note": ("Times computed for the latitude/longitude "
+                              "given — set your own district location; "
+                              "the default is not your home."),
             "note": "Offline solar approximation (Fajr "
                     f"{abs(b.fajr_angle)}°, Isha {abs(b.isha_angle)}°, Asr "
                     f"factor {b.asr_factor}). Methods and local mosque "
@@ -326,6 +331,11 @@ def prayer_times(b: PrayerIn):
 def weather_note(city: str = "Chattogram"):
     city = (city or "Chattogram").strip()[:60]
     return {"city": city, "forecast": None,
+            "official_warning": False,
+            "disclaimer": ("Not an official weather warning. For cyclone/"
+                           "flood warnings follow Bangladesh "
+                           "Meteorological Department (bmd.gov.bd) and "
+                           "local administration announcements."),
             "note": "Weather needs live internet data — this app does not "
                     "fake a forecast offline. With internet, open a link "
                     "below or ask Research for today's weather.",

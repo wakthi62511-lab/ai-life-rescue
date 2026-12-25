@@ -22,6 +22,8 @@ _BANGLISH_MARKERS = {
     "buke", "buk", "oggan", "rokto", "porche", "hothat", "baba", "kore",
     "koreche", "bolche", "bolse", "dite", "niye", "theke", "jonno",
     "karon", "kobe", "porikkha", "niog", "niyog", "fee",  # fee: job context
+    "friend", "bondhu", "durghotona", "portese", "porche", "rastay",
+    "kapor", "chap", "hospital", "korse", "koreche",
 }
 # One of these alone is already Banglish, not English.
 _STRONG_BANGLISH = ("buke betha", "buk betha", "shash", "chaise", "kivabe",
@@ -83,6 +85,21 @@ _MEDICAL = [
     "bisha kheyechi", "bish kheyechi", "বিষ খেয়েছি", "overdose korechi",
     "khichuni hocche", "খিঁচুনি হচ্ছ", "seizure hocche",
 ]
+
+_ACCIDENT = [
+    "accident korse", "accident koreche", "accident hoise", "accident hoyeche",
+    "accident", "durghotona", "দুর্ঘটনা", "road accident", "rastay pore",
+    "road e pore", "pore geche", "pore gese", "পড়ে গেছে",
+    "rokto portese", "rokto porche", "rokto porteche", "rokto pora",
+    "onek rokto", "heavy bleeding", "bleeding heavily", "bleeding",
+    "রক্ত পড়ছে", "রক্তপাত", "অনেক রক্ত",
+    "kete geche", "kete gese", "kata geche", "কেটে গেছে",
+    "bhenge geche", "bhenge gese", "haat bhenge", "pa bhenge",
+    "ভেঙে গেছে", "হাত ভেঙে", "পা ভেঙে",
+    "mathay aghat", "matha fete", "মাথায় আঘাত", "মাথা ফেটে",
+    "gari dhakka", "gadi dhakka", "ধাক্কা দিয়েছে", "hit by a car",
+    "run over", "burn hoyeche", "pure geche", "পুড়ে গেছে",
+]
 _FIRE_ATTACK = [
     "agun legeche", "agun lege geche", "আগুন লেগেছে", "house is on fire",
     "fire in my house", "ghore agun", "ঘরে আগুন",
@@ -107,7 +124,8 @@ _PERSON_NOW = [
     "হচ্ছে", "হয়েছে", "my father", "my mother", "my brother", "my sister",
     "my son", "my daughter", "i have", "i am", "i'm", "he is", "she is",
     "he has", "she has", "now", "suddenly", "right now", "help",
-    "bachao", "বাঁচাও", "sahajjo", "সাহায্য",
+    "bachao", "বাঁচাও", "sahajjo", "সাহায্য", "friend", "bondhu",
+    "বন্ধু", "rastay", "road e", "portese", "porche",
 ]
 
 
@@ -130,6 +148,31 @@ _EMERGENCY_REPLIES = {
                "department. Do not wait for a reply here. Sit or lie still "
                "and loosen tight clothes. Do not drive yourself — call "
                "someone to help. This app cannot call anyone for you."),
+    },
+    "accident": {
+        "bn": ("এখনই 999 নম্বরে কল করুন, আর আহত ব্যক্তিকে রাস্তা থেকে "
+               "নিরাপদ জায়গায় সরান (নিজে ঝুঁকি নেবেন না)। রক্ত পড়লে "
+               "পরিষ্কার কাপড় দিয়ে ক্ষতের ওপর শক্ত করে চাপ দিয়ে ধরে "
+               "রাখুন — রক্ত বন্ধ না হওয়া পর্যন্ত চাপ ছাড়বেন না, কাপড় "
+               "ভিজে গেলে ওপরে আরেকটা কাপড় দিন। ঘাড়/পিঠে ব্যথা বা "
+               "অজ্ঞান থাকলে শরীর নাড়াবেন না। যত দ্রুত সম্ভব কাছের "
+               "হাসপাতালে নিন। এই অ্যাপ কারো কাছে কল করতে পারে না।"),
+        "banglish": ("Ekhoni 999 number-e call korun, ar ahoto manush-ke "
+                     "rasta theke nirapod jaygay soran (nije jhuki niben "
+                     "na). Rokto porle porishkar kapor diye khoto-r upor "
+                     "shokto kore chap diye dhore rakhun — rokto bondho "
+                     "na howa porjonto chap charben na, kapor bhije gele "
+                     "upore arekta kapor din. Ghar/pithe betha ba oggan "
+                     "thakle shorir naraben na. Joto druto sombhob kacher "
+                     "hospital-e nin. Ei app karo kache call korte pare na."),
+        "en": ("Call 999 now, and move the injured person off the road "
+               "to a safe place (do not put yourself at risk). If there "
+               "is bleeding, press a clean cloth firmly on the wound "
+               "and keep pressing until the bleeding stops — if the "
+               "cloth soaks through, add another cloth on top. If there "
+               "is neck/back pain or they are unconscious, do not move "
+               "their body. Get them to the nearest hospital as fast as "
+               "possible. This app cannot call anyone for you."),
     },
     "fire_attack": {
         "bn": ("এখনই 999 নম্বরে কল করুন এবং নিরাপদ জায়গায় সরে যান। "
@@ -172,8 +215,22 @@ def emergency_reply(text):
         kind = "suicide"
     elif _contains(low, _FIRE_ATTACK):
         kind = "fire_attack"
+    elif _contains(low, _ACCIDENT):
+        kind = "accident"
     elif _contains(low, _MEDICAL):
         kind = "medical"
+    if kind == "accident":
+        # Not every "accident/bleeding" mention is a road emergency:
+        # insurance/claim paperwork and period bleeding go to the
+        # normal model path unless injury/bleeding-now signals exist.
+        _injury_now = _contains(low, [
+            "rokto portese", "rokto porche", "রক্ত পড়ছে", "kete geche",
+            "bhenge geche", "oggan", "অজ্ঞান", "mathay aghat",
+            "pore geche", "pore gese", "heavy bleeding"])
+        if not _injury_now and _contains(low, [
+                "insurance", "claim", "compensation", "mamla", "মামলা",
+                "period", "masik", "মাসিক", "pregnant", "গর্ভবতী"]):
+            return None
     if not kind:
         return None
     if _contains(low, _INFO) and not _contains(low, _PERSON_NOW):
