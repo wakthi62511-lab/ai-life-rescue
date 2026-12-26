@@ -321,6 +321,49 @@ def extract_page(html_text, url=""):
         m=re.search(r"(?:published|posted)\s*(?:on\s*)?:?\s*(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})",vis,re.I)
         if m: published=_parse_date(m.group(1))
     if not published:
+        # Bundle10: labelled ISO / Bangla byline dates live in page text
+        # (teachers.gov.bd "১৬ মার্চ, ২০২৬ ০২:৪৫ অপরাহ্ণ", students.bd
+        # "Published Date 2026-01-15") but metadata was empty, so UI
+        # showed "tarikh dewa nai". Only labelled or byline-with-time
+        # dates count — an exam date in body text is NOT publication.
+        _visn = vis.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789"))
+        _bn = {"জানুয়ারি":1,"ফেব্রুয়ারি":2,"মার্চ":3,"এপ্রিল":4,"মে":5,
+               "জুন":6,"জুলাই":7,"আগস্ট":8,"সেপ্টেম্বর":9,"অক্টোবর":10,
+               "নভেম্বর":11,"ডিসেম্বর":12}
+        m = re.search(r"(?:published(?:\s+date)?|posted|date\s+published|"
+                      r"প্রকাশিত|প্রকাশের তারিখ)\s*(?:on\s*)?:?\s*"
+                      r"((?:19|20)\d\d-\d{1,2}-\d{1,2}|\d{1,2}\s+"
+                      r"(?:January|February|March|April|May|June|July|August|"
+                      r"September|October|November|December)\s+\d{4}|"
+                      r"(?:January|February|March|April|May|June|July|August|"
+                      r"September|October|November|December)\s+\d{1,2},?\s+\d{4})",
+                      _visn, re.I)
+        if m: published = _parse_date(m.group(1))
+        if not published:
+            m = re.search(r"(?:প্রকাশিত|প্রকাশের তারিখ)\s*:?\s*"
+                          r"(\d{1,2})\s+(" + "|".join(_bn) + r")\s*,?\s*(\d{4})",
+                          _visn)
+            if m:
+                published = "%04d-%02d-%02d" % (int(m.group(3)),
+                                                _bn[m.group(2)], int(m.group(1)))
+        if not published:
+            # Byline date+time near top only (author ... 16 March, 2026
+            # 02:45 PM / অপরাহ্ণ). Time suffix distinguishes byline from
+            # exam/routine dates in the article body.
+            _top = _visn[:4000]
+            m = re.search(r"(\d{1,2})\s+(" + "|".join(_bn) +
+                          r")\s*,?\s*(\d{4})\s+\d{1,2}:\d{2}\s*"
+                          r"(?:অপরাহ্ণ|পূর্বাহ্ণ|am|pm)", _top, re.I)
+            if m:
+                published = "%04d-%02d-%02d" % (int(m.group(3)),
+                                                _bn[m.group(2)], int(m.group(1)))
+            else:
+                m = re.search(r"((?:January|February|March|April|May|June|"
+                              r"July|August|September|October|November|December)"
+                              r"\s+\d{1,2},?\s+\d{4})\s+\d{1,2}:\d{2}\s*"
+                              r"(?:am|pm)", _top, re.I)
+                if m: published = _parse_date(m.group(1))
+    if not published:
         # Standalone visible date near top of article (OpenAI style: title then
         # "March 14, 2023", no label). Only first 4000 visible chars.
         _body0=re.sub(r"(?is)<(script|style|nav|header|footer|noscript|svg|form)[^>]*>.*?</\1>"," ",html_text)
@@ -369,6 +412,7 @@ def extract_page(html_text, url=""):
     stats=[x.strip() for x in sentences if re.search(r"\d+(?:\.\d+)?\s*(?:%|percent|million|billion|experts|users)",x,re.I)][:10]
     quotes=[_clean(q,400) for q in re.findall(r"(?is)<blockquote[^>]*>(.*?)</blockquote>",body) if len(_clean(q,400))>=20][:5]
     return {"title":title,"author":author or None,"published_date":published,
+            "date_source": ("page metadata/text" if published else None),
             "updated_date":updated,"headings":headings,"paragraphs":paras,
             "statistics":stats,"quotes":quotes,"excerpt":excerpt,
             "excerpt_source":excerpt_source}
@@ -547,6 +591,7 @@ def fetch_source(result, getter=None):
             return src
         info = extract_page(page.text, result["url"])
         src.update(fetch_ok=len(info["excerpt"]) >= 120, published_date=info["published_date"],
+                   date_source=info.get("date_source"),
                    updated_date=info.get("updated_date"), author=info.get("author"),
                    headings=info.get("headings",[]), paragraphs=info.get("paragraphs",[]),
                    statistics=info.get("statistics",[]), quotes=info.get("quotes",[]),
@@ -841,7 +886,9 @@ def _excluded_bd_exam_source(url, title, text=""):
 
 def _bd_context(url, title, excerpt):
     host = (urlparse(url or "").hostname or "").lower()
-    if host.endswith(".bd") or "educationboard" in host or "nctb" in host:
+    # Bundle10: substring "educationboard"/"nctb" matched aggregator
+    # alleducationboardresults.com live. Host context = .bd suffix only.
+    if host.endswith(".bd"):
         return True
     hay = _norm_digits(((title or "") + " " + (excerpt or ""))).lower()
     return any(x in hay for x in _BD_CONTEXT_TEXT)
@@ -874,9 +921,12 @@ def _trusted_bd_news(url):
     return ""
 
 def _official_bd_source(url):
+    # Bundle10: official = .gov.bd suffix ONLY (boards, teachers.gov.bd,
+    # nctb.gov.bd all covered). Substring match mislabelled
+    # alleducationboardresults.com "official board/gov source" live
+    # with a conflicting 10 Apr date. Secondary is never official.
     host = _host_of(url)
-    return (host.endswith(".gov.bd") or "educationboard" in host
-            or host.endswith("teachers.gov.bd") or "nctb" in host)
+    return host == "gov.bd" or host.endswith(".gov.bd")
 
 def _source_type(url):
     if _official_bd_source(url):
@@ -1032,7 +1082,7 @@ def _candidate_rank(query, r):
             url, r.get("title", ""), r.get("snippet", "")):
         score -= 30  # SSC North America / Indian SSC != BD board exam
     if _EXAM_RE.search(_norm_digits(query or "")):
-        if host.endswith(".gov.bd") or "educationboard" in host:
+        if _official_bd_source(url):
             score += 14  # official board/gov source for SSC/HSC query
         elif _trusted_bd_news(url):
             score += 10  # trusted BD news secondary (strict gate later)
@@ -1310,6 +1360,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
              "tinyfish_search_results": 0, "tinyfish_fetch_urls": 0,
              "tinyfish_accepted": 0, "final_fetched": 0,
              "tinyfish_candidate_domains": [],
+             "accepted_domains": [],
              "tinyfish_fetch_returned": 0,
              "reject_reasons": {"non_bd": 0, "irrelevant": 0,
                                 "fetch_empty": 0, "challenge": 0,
@@ -1626,7 +1677,18 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                                           source_type=_source_type(_c.get("url", "")),
                                           source_label=_source_label(_c.get("url", "")),
                                           title=_hit.get("title") or _c.get("title"),
-                                          published_date=_hit.get("published_date"),
+                                          # Bundle10: rescue must not erase
+                                          # a date extract_page already found
+                                          # (live t1 byline date lost -> None).
+                                          published_date=(
+                                              _hit.get("published_date")
+                                              or _c.get("published_date")
+                                              or extract_page(
+                                                  "<html><body><p>"
+                                                  + htmlmod.escape((_hit.get("text") or "")[:6000])
+                                                  + "</p></body></html>"
+                                              )["published_date"]),
+                                          date_source=("page metadata/text" if (_hit.get("published_date") or _c.get("published_date")) else None),
                                           provider="TinyFish TinyFetch",
                                           fetch_error=None,
                                           paragraphs=[_excerpt],
@@ -1643,6 +1705,26 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         except Exception:
             pass  # fallback must never break honest insufficient result
         _diag["tinyfish_accepted"] = max(0, fetched_count() - _tf_before)
+    # Bundle10: BD exam + official accepted => low-trust secondary
+    # aggregators (source_type other) are superseded, not displayed.
+    # Their conflicting dates (alleducation 10 Apr live) must not sit
+    # beside official consensus as equal evidence. Trusted BD news
+    # stays, labelled secondary. No official => unchanged behaviour.
+    if _bd_exam_query(query) and any(
+            c["fetch_ok"] and _source_type(c.get("url", "")) == "official"
+            for c in citations):
+        for _c in citations:
+            if _c["fetch_ok"] and _source_type(_c.get("url", "")) == "other":
+                _c["fetch_ok"] = False
+                rejected.append(
+                    {"url": _c.get("url", ""), "title": _c.get("title", ""),
+                     "reason": "secondary aggregator superseded by "
+                               "official board/gov source"})
+    # Bundle10 diagnostic: accepted/displayed domains exactly, in
+    # display order with duplicates kept (teachers.gov.bd x2 live);
+    # candidate domains stay separately labelled in UI.
+    _diag["accepted_domains"] = [
+        _host_of(c.get("url", "")) for c in citations if c["fetch_ok"]]
     _diag["reject_reasons"] = _reject_reason_counts(rejected)
     _diag["accepted_source_types"] = [
         c.get("source_type") or _source_type(c.get("url", ""))
