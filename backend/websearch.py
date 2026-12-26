@@ -899,30 +899,39 @@ def _has_date_evidence(hay):
     dd/mm/yyyy-style date in normalized haystack."""
     if _EN_MONTH_RE.search(hay):
         return True
-    padded = " " + hay + " "
-    if any((" " + m + " ") in padded or (" " + m + ",") in padded
+    # Bangla month with suffix/punctuation: এপ্রিলের, এপ্রিল।, মে মাসে.
+    # Leading space/punct guard stops মে matching inside মেয়ে/মেধা.
+    if any(re.search(r"(?:^|[\s,;:()\-])" + m +
+                     r"(?:ের|তে|মাস|\s|,|।|\.|$)", hay)
            for m in _BN_MONTHS):
         return True
-    return bool(re.search(r"\b\d{1,2}[/-]\d{1,2}[/-](?:19|20)\d\d\b", hay))
+    return bool(re.search(
+        r"\b(?:\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d\d"
+        r"|(?:19|20)\d\d-\d{1,2}-\d{1,2})\b", hay))
 
 def _bd_exam_evidence(query, title, text, strict_news=False):
     """Exam + year (if asked) + routine/exam topic + date evidence.
     Bangla digits normalized first: এসএসসি ২০২৬ রুটিন ২১ এপ্রিল passes."""
     hay = _norm_digits(((title or "") + " " + (text or ""))).lower()
-    if not _EXAM_RE.search(hay):
+    if not (_EXAM_RE.search(hay)
+            or "মাধ্যমিক স্কুল সার্টিফিকেট" in hay
+            or "secondary school certificate" in hay
+            or "higher secondary certificate" in hay):
         return False
     year_m = re.search(r"(20\d\d)", _norm_digits(query or ""))
     if year_m and year_m.group(1) not in hay:
         return False
     topic = any(x in hay for x in (
         "routine", "রুটিন", "exam", "পরীক্ষা", "result", "ফলাফল",
-        "admit", "প্রবেশপত্র"))
+        "admit", "প্রবেশপত্র", "schedule", "timetable",
+        "সময়সূচি", "সময়সূচী", "তারিখ"))
     if not topic:
         return False
-    # Actual date/month evidence always: title-only SSC+2026+routine
-    # with a nav-menu excerpt must not pass (Bundle8 test proof);
-    # full-text window rescue can still find the date deeper.
-    return _has_date_evidence(hay)
+    # Actual date/month evidence always IN PAGE TEXT: title-only
+    # SSC+2026+routine+April with a nav-menu excerpt must not pass
+    # (Bundle9 test proof — Bundle8 checked title+text combined).
+    # Full-text window rescue can still find the date deeper.
+    return _has_date_evidence(_norm_digits(text or "").lower())
 
 def _exam_variants(query):
     """Bangladesh SSC/HSC exam/routine: official board sources first,
@@ -946,13 +955,16 @@ def _exam_variants(query):
     # with board-host + full-board-name phrasings only, so lead with the
     # plain Bangla routine phrasing real pages use, then teachers.gov.bd
     # (official gov routine page verified 2026-12-26), then board site:.
+    # Bundle9: live pool (26 Dec 20:05) was board homepages only, no
+    # news article — site: variant returns homepages. English board +
+    # trusted-news variants now precede it in the TinyFish first four.
     out = [
         f"{bn_exam} {bn_year} পরীক্ষার রুটিন শিক্ষা বোর্ড".replace("  ", " ").strip(),
         f"teachers.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
-        f"site:dhakaeducationboard.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
         f"{exam} {year} exam routine Bangladesh education board".replace("  ", " ").strip(),
-        f"মাধ্যমিক ও উচ্চ মাধ্যমিক শিক্ষা বোর্ড ঢাকা {bn_exam} রুটিন {bn_year}".replace("  ", " ").strip(),
         f"{exam} {year} routine Prothom Alo bdnews24 board".replace("  ", " ").strip(),
+        f"site:dhakaeducationboard.gov.bd {exam} {year} routine".replace("  ", " ").strip(),
+        f"মাধ্যমিক ও উচ্চ মাধ্যমিক শিক্ষা বোর্ড ঢাকা {bn_exam} রুটিন {bn_year}".replace("  ", " ").strip(),
         q,
     ]
     return list(dict.fromkeys(x for x in out if x))[:7]
@@ -1150,10 +1162,10 @@ def _tinyfish_search(query, max_n=8, http=None):
     return out
 
 def _tinyfish_fetch_map(urls, http=None):
-    """TinyFetch up to 5 URLs -> {url: result}. {} on any failure.
+    """TinyFetch up to 8 URLs -> {url: result}. {} on any failure.
     Counts against free 1000 URLs/day; one batch per research call."""
     key = _tinyfish_key()
-    urls = [u for u in (urls or []) if u.startswith(("http://", "https://"))][:5]
+    urls = [u for u in (urls or []) if u.startswith(("http://", "https://"))][:8]
     if not urls or (not key and http is None):
         return {}
     try:
@@ -1199,26 +1211,51 @@ def _is_challenge_text(text):
     return len(low) < 3000 and any(m in low for m in _CHALLENGE_MARKERS)
 
 def _relevant_window(query, text, limit=4000):
-    """Window around first exam/year/routine evidence in full text,
-    so nav/menu prefix cannot push routine dates out of excerpt."""
-    clean = _clean(text, 30000)
+    """Best evidence window in full text, not earliest anchor: nav
+    menus mention SSC/year first and pushed routine dates out of the
+    excerpt live. Score candidate windows by co-occurring
+    exam+year+topic+date evidence; tie-break earliest."""
+    clean = _clean(text, 60000)
     if len(clean) <= limit:
         return clean
     norm = _norm_digits(clean).lower()
     anchors = ["এসএসসি", "এইচএসসি", "ssc", "hsc", "রুটিন", "routine",
-               "পরীক্ষা", "exam"]
+               "পরীক্ষা", "exam", "সময়সূচি", "schedule"]
     year_m = re.search(r"(20\d\d)", _norm_digits(query or ""))
-    if year_m:
-        anchors.insert(0, year_m.group(1))
-    pos = -1
+    year = year_m.group(1) if year_m else ""
+    if year:
+        anchors.insert(0, year)
+    positions = []
     for a in anchors:
-        i = norm.find(a.lower())
-        if i >= 0 and (pos < 0 or i < pos):
-            pos = i
-    if pos < 0:
+        start = 0
+        for _ in range(12):
+            i = norm.find(a.lower(), start)
+            if i < 0:
+                break
+            positions.append(i)
+            start = i + len(a)
+    if not positions:
         return clean[:limit]
-    start = max(0, pos - 600)
-    return clean[start:start + limit]
+    best, best_score = 0, -1
+    for pos in sorted(set(positions)):
+        start = max(0, pos - 600)
+        window = norm[start:start + limit]
+        score = 0
+        if _EXAM_RE.search(window) or "মাধ্যমিক স্কুল সার্টিফিকেট" in window:
+            score += 3
+        if year and year in window:
+            score += 3
+        if any(x in window for x in ("routine", "রুটিন", "exam",
+                                      "পরীক্ষা", "schedule", "সময়সূচি")):
+            score += 2
+        if _has_date_evidence(window):
+            score += 4
+        # density tie-break: more anchor hits in window wins
+        score += min(3, sum(window.count(a.lower()) for a in anchors) // 4)
+        if score > best_score:
+            best, best_score = start, score
+    return clean[best:best + limit]
+
 
 def _reject_reason_counts(rejected):
     counts = {"non_bd": 0, "irrelevant": 0, "fetch_empty": 0,
@@ -1314,6 +1351,9 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                                  "reason": "news redirect link, direct source preferred"})
                 continue
             if (not r.get("direct") and _core_terms(query)
+                    and not (_bd_exam_query(query)
+                             and (_official_bd_source(r.get("url", ""))
+                                  or _trusted_bd_news(r.get("url", ""))))
                     and not _core_hits(query, r.get("title",""), r.get("snippet",""), r.get("url",""))):
                 rejected.append({"url": r.get("url",""), "title": r.get("title",""),
                                  "reason": "irrelevant pre-fetch: no core query term "
@@ -1431,7 +1471,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         _tf_before = fetched_count()
         try:
             _tf_candidates = []
-            for _v in (variants[:3 if _bd_exam_query(query) else 2] or [query]):
+            for _v in (variants[:4 if _bd_exam_query(query) else 2] or [query]):
                 _diag["tinyfish_searches"] += 1
                 _tf_candidates.extend(_tinyfish_search(_v, 8, http=_tinyfish_http))
             _diag["tinyfish_search_results"] = len(_tf_candidates)
@@ -1448,37 +1488,78 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                 if len(_ranked_domains) >= 5:
                     break
             _diag["tinyfish_candidate_domains"] = _ranked_domains
-            # Same candidate from 3 variants is one candidate, not
-            # duplicate rejections in the diagnostic.
-            _tf_fresh = fresh(_dedupe(_tf_candidates, 24))
-            _tf_kept = []
-            for r in _tf_fresh:
+            # Bundle9 ROOT CAUSE (live 26 Dec 20:05, fetch 1->1):
+            # fresh() drops every candidate whose canonical URL/title
+            # was already seen in the existing-search path AND breaks
+            # at MAX_CANDIDATES=20 seen keys. Existing variants fill
+            # seen_keys, so ALL TinyFish candidates (teachers.gov.bd,
+            # board articles) were discarded before TinyFetch; only
+            # the injected official homepage was fetched. TinyFish
+            # selection now dedupes within its own pool and allows
+            # re-fetch of seen-but-not-accepted URLs (plain fetch
+            # failed/irrelevant != TinyFetch text checked). Already
+            # accepted URLs are excluded; gates unchanged post-fetch.
+            _accepted_keys = {canonical_url(c.get("url", ""))
+                              for c in citations if c.get("fetch_ok")}
+            _tf_pool, _tf_seen = [], set()
+            for r in _dedupe(_tf_candidates, 40):
+                _url = (r.get("url") or "").strip()
+                if not _url.startswith(("http://", "https://")):
+                    continue
+                _key = canonical_url(_url)
+                if _key in _tf_seen or _key in _accepted_keys:
+                    continue
+                _tf_seen.add(_key)
                 if (_bd_exam_query(query) and _excluded_bd_exam_source(
-                        r["url"], r.get("title", ""), r.get("snippet", ""))):
+                        _url, r.get("title", ""), r.get("snippet", ""))):
                     rejected.append(
-                        {"url": r["url"], "title": r.get("title", ""),
+                        {"url": _url, "title": r.get("title", ""),
                          "reason": "not a Bangladesh board source "
                                    "(excluded SSC meaning)"})
-                else:
-                    _tf_kept.append(r)
-            _tf_fresh = _tf_kept
-            _tf_fresh = sorted(_tf_fresh,
-                               key=lambda r: _candidate_rank(query, r))[:4 if _bd_exam_query(query) else 5]
-            if _bd_exam_query(query):
-                # Official board homepages as direct TinyFetch candidates:
-                # search providers returned zero board candidates locally
-                # and the board site bot-challenges plain fetch; TinyFetch
-                # renders JS. Still relevance-gated after fetch, still
-                # inside the <=5 fetch-URL cap.
-                # Bundle8: ONE official homepage slot only — two
-                # homepages crowded out teachers.gov.bd/news articles
-                # from the <=5 fetch cap live.
-                _official = [{"url": u, "title": "Dhaka Education Board",
-                              "snippet": "SSC HSC routine education board Bangladesh",
-                              "provider": "Official board (direct)", "direct": False}
-                             for u in ("https://dhakaeducationboard.gov.bd/",)
-                             if canonical_url(u) not in seen_keys]
-                _tf_fresh = (_official + _tf_fresh)[:5]
+                    continue
+                _tf_pool.append({"url": _url,
+                                 "title": _clean(r.get("title"), 200) or _url,
+                                 "snippet": _clean(r.get("snippet"), 500),
+                                 "provider": r.get("provider", ""),
+                                 "direct": False})
+                seen_keys.add(_key)
+            _tf_pool.sort(key=lambda r: _candidate_rank(query, r))
+            # Diversify fetch batch: max 2 per host, bare homepages
+            # last (live pool was rajshahi/dhaka/sylhet homepages
+            # crowding out articles). BD exam fetch batch 8 URLs in
+            # one TinyFetch call (free limit 150/min, 1000/day).
+            _tf_cap = 8 if _bd_exam_query(query) else 5
+            _tf_fresh, _host_count = [], {}
+            for _pass in (0, 1):
+                for r in _tf_pool:
+                    if len(_tf_fresh) >= _tf_cap or r in _tf_fresh:
+                        continue
+                    _host = _host_of(r["url"])
+                    _is_home = (urlparse(r["url"]).path or "/") in ("", "/")
+                    if _pass == 0 and _is_home:
+                        continue
+                    if _host_count.get(_host, 0) >= 2:
+                        continue
+                    _host_count[_host] = _host_count.get(_host, 0) + 1
+                    _tf_fresh.append(r)
+            if _bd_exam_query(query) and not any(
+                    _official_bd_source(r["url"])
+                    and (urlparse(r["url"]).path or "/") not in ("", "/")
+                    for r in _tf_fresh):
+                # No official article candidate: one official homepage
+                # slot (Bundle8), replacing last non-official/non-news
+                # candidate only when batch is full.
+                _official = {"url": "https://dhakaeducationboard.gov.bd/",
+                             "title": "Dhaka Education Board",
+                             "snippet": "SSC HSC routine education board Bangladesh",
+                             "provider": "Official board (direct)",
+                             "direct": False}
+                if canonical_url(_official["url"]) not in {
+                        canonical_url(r["url"]) for r in _tf_fresh}:
+                    if len(_tf_fresh) < _tf_cap:
+                        _tf_fresh.append(_official)
+                    elif _tf_fresh:
+                        _tf_fresh[-1] = _official
             if _tf_fresh:
                 _diag["tinyfish_fetch_urls"] = len(_tf_fresh)
                 _tf_map = _tinyfish_fetch_map(
@@ -1515,7 +1596,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                                               for c in _chunks)
                                     + "</body></html>")
                         return _Page()
-                    fetch_attempts = min(fetch_attempts, MAX_FETCH - 5)
+                    fetch_attempts = min(fetch_attempts, MAX_FETCH - len(_tf_fresh))
                     _saved_getter = getter
                     getter = _tf_getter
                     try:
@@ -1526,7 +1607,12 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                     # TinyFetch text gets relevance-checked and upgraded.
                     # Bundle8: rescue on FULL TinyFetch text window,
                     # not only when fetched==0 and not first-4000 nav.
+                    _rescued_keys = {canonical_url(c.get("url", ""))
+                                     for c in citations if c.get("fetch_ok")}
                     for _c in citations:
+                        if canonical_url(_c.get("url", "")) in _rescued_keys \
+                                and not _c.get("fetch_ok"):
+                            continue  # same URL already accepted via TF
                         _hit = _tf_lookup(_tf_map, _c.get("url"))
                         _needs_window = (not _c.get("fetch_ok") or (
                             _bd_exam_query(query) and not _has_date_evidence(
@@ -1535,6 +1621,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                             _excerpt = _relevant_window(query, _hit.get("text") or "")
                             _ok, _hits = _relevant(query, _hit.get("title") or _c.get("title", ""), _excerpt, _c.get("url", ""))
                             if _ok and len(_excerpt) >= 120:
+                                _rescued_keys.add(canonical_url(_c.get("url", "")))
                                 _c.update(fetch_ok=True, excerpt=_excerpt,
                                           source_type=_source_type(_c.get("url", "")),
                                           source_label=_source_label(_c.get("url", "")),
