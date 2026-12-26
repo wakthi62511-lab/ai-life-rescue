@@ -17,7 +17,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from backend.hardening import db, now, uid, audit, safe_user_path
@@ -26,14 +25,6 @@ from backend.version import VERSION, BADGE
 router = APIRouter(tags=["v11.5-free-tools"])
 MAX_IMAGE_B64 = 12_000_000          # ~9 MB image
 MAX_VIDEO_BYTES = 200_000_000       # 200 MB per upload
-
-
-@router.get("/privacy.html")
-@router.get("/privacy")
-def privacy_redirect():
-    """Canonical privacy page lives at /static/privacy.html; bare
-    /privacy.html 404'd on Railway (live test 2026-12-25)."""
-    return RedirectResponse(url="/static/privacy.html", status_code=307)
 
 # ---------------------------------------------------------------- scam check
 OFFICIAL = {
@@ -57,7 +48,7 @@ SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "rb.gy", "cutt.ly",
               "shorturl.at", "is.gd", "tiny.cc", "rebrand.ly"}
 TEXT_SIGNALS = [
     (r"\b(otp|one[- ]time code|verification code|pin code)\b.*\b(share|send|tell|give)\b|\b(share|send|tell|give)\b.*\b(otp|code|pin)\b",
-     50, "Asks you to share an OTP/code/PIN — real companies never ask this."),
+     35, "Asks you to share an OTP/code/PIN — real companies never ask this."),
     (r"\b(password)\b.*\b(share|send|tell|confirm|verify)\b",
      30, "Asks about your password — never share it."),
     (r"\b(urgent|immediately|within \d+ (minutes|hours)|account (will be )?(deleted|closed|blocked|suspended)|last warning|act now)\b",
@@ -80,7 +71,7 @@ TEXT_SIGNALS = [
     (r"(?:\botp\b|\bpin\b|\bcode\b|কোড|পিন).{0,30}(?:পাঠান|পাঠাও|বলুন|বলো|\bpathan\b|\bpathao\b|\bbolun\b|\bbolen\b)"
      r"|(?:কোডটা|কোডটি|পিনটা|\botp\s*টা\b|\b(?:otp|pin|code)\s*ta\b).{0,20}(?:দিন|\bdin\b)"
      r"|(?:পাঠান|বলুন|\bpathan\b|\bbolun\b).{0,30}(?:\botp\b|\bpin\b|\bcode\b|কোড|পিন)",
-     50, "Asks you to share an OTP/code/PIN — বিকাশ/নগদ কখনো OTP বা PIN চায় না, কাউকে দেবেন না।"),
+     35, "Asks you to share an OTP/code/PIN — বিকাশ/নগদ কখনো OTP বা PIN চায় না, কাউকে দেবেন না।"),
     (r"(?:পাসওয়ার্ড|\bpassword\b).{0,25}(?:পাঠান|বলুন|\bpathan\b|\bbolun\b|\bdin\b)",
      30, "Asks for your password (Bangla/Banglish) — never share it."),
     (r"(?:অ্যাকাউন্ট|একাউন্ট|\baccount\b).{0,25}(?:বন্ধ|ব্লক|\bbondho\b|\bblock\b|\bblok\b)"
@@ -95,78 +86,9 @@ TEXT_SIGNALS = [
     (r"লটারি|পুরস্কার|জিতেছেন|জিতছেন|\blottery\b|\bpurushkar\b|\bpuraskar\b|\bjitechen\b|\bjitsen\b",
      20, "Prize/lottery claim in Bangla/Banglish — real prizes never ask for a fee or OTP first."),
     (r"ক্লিক করুন|ক্লিক করো|লিংকে ঢুক|লিংকে ক্লিক|লগইন করুন"
-     r"|\bclick korun\b|\bclick koro\b|\blink ?e click\b|\blogin korun\b"
-     r"|\blink ?e click kore login\b|লিংকে ক্লিক করে লগইন",
+     r"|\bclick korun\b|\bclick koro\b|\blink ?e click\b|\blogin korun\b",
      10, "Pushes you to click/login through their link (Bangla/Banglish)."),
-    # --- Fix3 2026-12-25: live Day11 scenario scored 0/100. Real BD scam
-    # calls say "OTP chaise" (asked for), not "OTP pathan"; impersonate
-    # bKash/Nagad by phone; promise "add money chalu kore dibe".
-    (r"(?:\botp\b|\bpin\b|\bpassword\b|\bcode\b|ওটিপি|পিন|পাসওয়ার্ড|কোড).{0,25}"
-     r"(?:\bchaise\b|\bchaiche\b|\bchaisilo\b|\bchai\b|\bchao\b|\bchan\b|\bdao\b|\bdaw\b|\bdin\b|চাইছে|চেয়েছে|চাই|দাও|দিন)"
-     r"|(?:\bchaise\b|\bchaiche\b|চাইছে|চেয়েছে).{0,25}(?:\botp\b|\bpin\b|\bpassword\b|ওটিপি|পিন|পাসওয়ার্ড)",
-     40, "Asks for OTP/PIN/password (chaise/dao) — bKash/Nagad/bank NEVER ask this. Do not share, even if they know your name/number."),
-    (r"(?:\bbkash\b|\bnagad\b|\brocket\b|বিকাশ|নগদ|রকেট).{0,35}"
-     r"(?:\btheke call\b|\bcall kore\b|\bcall koreche\b|\bbolchi\b|\bboltesi\b|\boffice theke\b|থেকে কল|কল করে|বলছি|অফিস থেকে)"
-     r"|(?:\bcall kore\b|কল করে).{0,35}(?:\bbkash\b|\bnagad\b|\brocket\b|বিকাশ|নগদ|রকেট)",
-     25, "Caller claims to be bKash/Nagad/Rocket — hang up and call the official number yourself (bKash 16247) or check inside the official app."),
-    (r"\badd money\b.{0,25}(?:\bchalu\b|চালু)|(?:\baccount\b|\bservice\b|অ্যাকাউন্ট|সার্ভিস).{0,20}(?:\bchalu kore\b|চালু করে)"
-     r"|\bchalu kore (?:dibe|dibo|debe|dicche)\b|চালু করে (?:দিবে|দেব|দিচ্ছে)"
-     r"|\bbondho hoye jabe\b.{0,30}(?:\botp\b|\bpin\b)|বন্ধ হয়ে যাবে.{0,30}(?:ওটিপি|পিন)",
-     25, "Promises to 'activate' add-money/account or threatens closure unless you act — classic impersonation script. Real providers never need your OTP to activate anything."),
-    # --- 2026-12-26 fault fix: fake-job fee/NID and direct NID asks
-    # scored low (job + fee + NID + OTP is the standard BD fake-job
-    # script; a real employer never collects fee/NID-photo/OTP up front).
-    (r"(?:\bjob\b|\bchakri\b|\bniog\b|\bniyog\b|চাকরি|নিয়োগ).{0,40}"
-     r"(?:\bfee\b|\btaka\b|\bnid\b|\botp\b|টাকা|এনআইডি|ওটিপি|ফি)"
-     r"|(?:\bfee\b|\bnid\b|এনআইডি).{0,40}(?:\bjob\b|\bchakri\b|চাকরি|নিয়োগ)",
-     35, "Job offer asks for fee/taka/NID/OTP — real jobs never collect a fee, NID photo or OTP before hiring. Verify on the company's official site/number."),
-    (r"(?:\bnid\b|এনআইডি|জাতীয় পরিচয়পত্র).{0,30}"
-     r"(?:\bchaise\b|\bchaiche\b|\bdao\b|\bdaw\b|\bpathan\b|\bpathao\b|\bdin\b|চাইছে|চেয়েছে|দাও|পাঠান|দিন)"
-     r"|(?:\bchaise\b|\bchaiche\b|চাইছে|চেয়েছে).{0,30}(?:\bnid\b|এনআইডি)",
-     40, "Asks you to send your NID — NID photo/number enables identity fraud. Do not send it to unknown people/pages; verify through official channels first."),
 ]
-
-
-def scam_score(text):
-    """(score 0-100, signals, official_domains_found) for chat safety.
-
-    Same TEXT_SIGNALS as the scam-check endpoint plus simple official-
-    domain detection, so safety_intent can warn inside chat without
-    duplicating patterns. Endpoint behaviour is unchanged."""
-    text = (text or "")[:5000]
-    low = text.lower()
-    score, signals = 0, []
-    for pattern, pts, msg in TEXT_SIGNALS:
-        if re.search(pattern, low):
-            score += pts; signals.append(msg)
-    urls = re.findall(r"https?://[^\s<>'\"]+", text)
-    urls += re.findall(r"www\.[^\s<>'\"]+", text, flags=re.I)
-    urls += re.findall(
-        r"(?<![\w@./-])(?:[a-z0-9-]+\.)+(?:com|net|org|xyz|top|site|online|"
-        r"info|io|me|link|click|live|shop|store|bd)(?:/[^\s<>'\"]*)?",
-        text, flags=re.I)
-    official, seen = [], set()
-    for raw in urls[:5]:
-        host = (urlparse(raw if "://" in raw else "https://" + raw)
-                .hostname or "").lower().rstrip(".")
-        if not host or host in seen:
-            continue
-        seen.add(host)
-        if host in OFFICIAL or any(host.endswith("." + d) for d in OFFICIAL):
-            official.append(host)
-            continue
-        if host in SHORTENERS:
-            score += 15; signals.append(f"Shortened link ({host}) hides the real destination.")
-        for like in LOOKALIKES:
-            if like in host:
-                score += 35; signals.append(f"Lookalike domain '{host}' imitates a real brand.")
-                break
-        for brand in BRANDS:
-            if brand in host:
-                score += 25
-                signals.append(f"'{brand}' appears in '{host}', but that is not {brand}'s official domain.")
-                break
-    return min(score, 100), signals, official
 
 
 class ScamIn(BaseModel):
@@ -460,6 +382,11 @@ def _ffmpeg():
     return shutil.which("ffmpeg")
 
 
+def _record_generation(kind, prompt, rel, engine):
+    try:
+        c=db(); c.execute("INSERT INTO generations(id,kind,prompt,enhanced,path,engine,created,user_id) VALUES(?,?,?,?,?,?,?,?)",(uuid.uuid4().hex[:12],kind,str(prompt)[:500],str(prompt)[:500],rel,engine,now(),uid())); c.commit(); c.close()
+    except Exception: pass
+
 def _save_output(rel: str) -> Path:
     f = safe_user_path(rel, write=True)
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -539,7 +466,7 @@ def image_edit(b: ImageEditIn):
                          b.text.strip()[:200], fill=(255, 255, 255), font=font)
         ops.append("text")
     rel = f"studio/edited-{uuid.uuid4().hex[:12]}.png"
-    img.save(_save_output(rel))
+    img.save(_save_output(rel)); _record_generation("image", b.text or "edited image", rel, "local Pillow edit")
     return {"ok": True, "path": rel, "download": f"/api/files/download?path={rel}",
             "width": img.width, "height": img.height, "operations": ops,
             "engine": "local Pillow edit (free, not AI generation)"}
@@ -556,7 +483,7 @@ class VideoMakeIn(BaseModel):
 @router.post("/api/v115/media/video-maker")
 def video_maker(b: VideoMakeIn):
     if not b.prompt.strip():
-        raise HTTPException(400, "prompt text required")
+        raise HTTPException(400, "আগে ভিডিওর লেখা/বর্ণনা লিখুন।")
     if not _ffmpeg():
         return {"ok": False, "blocked": True,
                 "error": "ffmpeg not found. Install free ffmpeg (ffmpeg.org), then retry. No video faked."}
@@ -599,6 +526,7 @@ def video_maker(b: VideoMakeIn):
     r = _run_ffmpeg(cmd)
     if r.returncode != 0 or not out.exists():
         return {"ok": False, "blocked": True, "error": (r.stderr or "ffmpeg failed")[-500:]}
+    _record_generation("video", b.prompt, rel, "ffmpeg video maker")
     return {"ok": True, "path": rel, "download": f"/api/files/download?path={rel}",
             "seconds": seconds, "aspect": b.aspect, "source": source,
             "engine": "ffmpeg Ken Burns/slideshow from a still picture — NOT AI video generation. "
@@ -647,6 +575,7 @@ async def video_trim(file: UploadFile = File(...), start: float = Form(0),
     r = _run_ffmpeg(cmd)
     if r.returncode != 0 or not out.exists():
         return {"ok": False, "blocked": True, "error": (r.stderr or "ffmpeg failed")[-500:]}
+    _record_generation("video", "trim", rel, "ffmpeg trim")
     return {"ok": True, "path": rel, "download": f"/api/files/download?path={rel}", "engine": "ffmpeg trim"}
 
 
@@ -673,6 +602,7 @@ async def video_merge(files: list[UploadFile] = File(...)):
     if r.returncode != 0 or not out.exists():
         return {"ok": False, "blocked": True,
                 "error": "merge failed (clips may have different sizes/codecs): " + (r.stderr or "")[-400:]}
+    _record_generation("video", f"merge {n} clips", rel, "ffmpeg concat merge")
     return {"ok": True, "path": rel, "download": f"/api/files/download?path={rel}",
             "clips": n, "engine": "ffmpeg concat merge"}
 
@@ -690,6 +620,7 @@ async def video_subtitles(file: UploadFile = File(...),
                      "-c:v", "libx264", "-c:a", "copy", "-pix_fmt", "yuv420p", str(out)])
     if r.returncode != 0 or not out.exists():
         return {"ok": False, "blocked": True, "error": (r.stderr or "ffmpeg failed")[-500:]}
+    _record_generation("video", "burn subtitles", rel, "ffmpeg subtitles")
     return {"ok": True, "path": rel, "download": f"/api/files/download?path={rel}",
             "engine": "ffmpeg burned-in subtitles (needs libass in your ffmpeg build)"}
 
@@ -709,6 +640,7 @@ async def video_resize(file: UploadFile = File(...), aspect: str = Form("9:16"))
                      "-c:v", "libx264", "-c:a", "aac", "-pix_fmt", "yuv420p", str(out)])
     if r.returncode != 0 or not out.exists():
         return {"ok": False, "blocked": True, "error": (r.stderr or "ffmpeg failed")[-500:]}
+    _record_generation("video", f"resize {aspect}", rel, "ffmpeg resize")
     return {"ok": True, "path": rel, "download": f"/api/files/download?path={rel}",
             "aspect": aspect, "engine": "ffmpeg resize with padding (no stretching)"}
 
@@ -733,5 +665,6 @@ async def video_audio(file: UploadFile = File(...), mode: str = Form("mute"),
     r = _run_ffmpeg(cmd)
     if r.returncode != 0 or not out.exists():
         return {"ok": False, "blocked": True, "error": (r.stderr or "ffmpeg failed")[-500:]}
+    _record_generation("video", f"audio {mode}", rel, "ffmpeg audio "+mode)
     return {"ok": True, "path": rel, "download": f"/api/files/download?path={rel}",
             "mode": mode, "engine": "ffmpeg audio " + mode}

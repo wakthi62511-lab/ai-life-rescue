@@ -213,12 +213,6 @@ def link_or_create_user(provider, subject, email, email_verified, display_name):
         uid = user["id"]
     else:
         n = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        if n == 0:
-            # OAuth must never claim the first (admin) account; the owner
-            # registers with a password first, then OAuth can link.
-            c.rollback(); c.close()
-            raise HTTPException(403, "Owner setup is not complete yet. "
-                                "Registration opens after owner setup.")
         if n > 0 and not public_registration_enabled():
             c.rollback(); c.close()
             raise HTTPException(403, "Registration is invite-only right now. "
@@ -533,7 +527,7 @@ def studio_image_ai(body: AiImageIn, request: Request):
         raise HTTPException(503, "AI image generation is disabled (ALR_IMAGE_AI=0)")
     prompt = body.prompt.strip()
     if not (3 <= len(prompt) <= 500):
-        raise HTTPException(400, "Prompt: 3-500 characters")
+        raise HTTPException(400, "আগে ছবির বর্ণনা লিখুন (৩–৫০০ অক্ষর)।")
     if body.model not in IMAGE_MODELS:
         raise HTTPException(400, f"model must be one of {IMAGE_MODELS}")
     if not (256 <= body.width <= 1536 and 256 <= body.height <= 1536):
