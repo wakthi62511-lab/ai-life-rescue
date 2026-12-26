@@ -183,7 +183,8 @@ def test_exam_variants_tinyfish_first_three():
     v = ws.expand_query(Q)
     assert "পরীক্ষার রুটিন শিক্ষা বোর্ড" in v[0]
     assert "teachers.gov.bd" in v[1]
-    assert "dhakaeducationboard.gov.bd" in v[2]
+    assert "Prothom Alo" in v[3]  # Bundle9: news before site:
+    assert "dhakaeducationboard.gov.bd" in v[4]
     assert len(v) <= 7
 
 
