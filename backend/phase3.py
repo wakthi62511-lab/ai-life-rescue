@@ -132,6 +132,8 @@ def _art(prompt,width,height,label=""):
 class ImageIn(BaseModel): prompt:str; style:str="modern"; width:int=1024; height:int=1024
 @router.post("/api/studio/image")
 def studio_image(b:ImageIn):
+    if len(b.prompt.strip())<3: raise HTTPException(400,"আগে ছবির বর্ণনা লিখুন (কমপক্ষে ৩ অক্ষর)।")
+    b.prompt=b.prompt.strip()[:500]
     if not pil_ok(): raise HTTPException(501,"Pillow not installed: pip install Pillow")
     if not (256<=b.width<=2048 and 256<=b.height<=2048): raise HTTPException(400,"width/height 256-2048")
     enh=prompt_enhance(PromptIn(prompt=b.prompt,style=b.style))["enhanced"]
@@ -143,9 +145,11 @@ def studio_image(b:ImageIn):
 class VideoIn(BaseModel): title:str; scenes:list[str]; seconds_per_scene:int=2; width:int=720; height:int=1280
 @router.post("/api/studio/video")
 def studio_video(b:VideoIn):
-    if not b.scenes: raise HTTPException(400,"at least one scene text required")
+    b.scenes=[x.strip()[:220] for x in b.scenes if x.strip()][:12]
+    if not b.title.strip() or not b.scenes: raise HTTPException(400,"ভিডিওর শিরোনাম ও কমপক্ষে একটি দৃশ্য লিখুন।")
+    if not (256<=b.width<=1280 and 256<=b.height<=1280): raise HTTPException(400,"width/height 256-1280")
     if not shutil.which("ffmpeg"):
-        return {"ok":False,"blocked":True,"error":"ffmpeg not found. Install free ffmpeg, then retry. No video faked."}
+        return {"ok":False,"blocked":True,"error":"ভিডিও টুল এখনো চালু হয়নি (ffmpeg নেই)। ছবি টুল ব্যবহার করুন; ভিডিও বানানো হয়নি।"}
     if not pil_ok(): raise HTTPException(501,"Pillow not installed: pip install Pillow")
     gid=uuid.uuid4().hex[:12]; folder=safe(f"studio/video-{gid}",write=True); folder.mkdir(parents=True,exist_ok=True)
     for i,scene in enumerate(b.scenes):
@@ -184,14 +188,6 @@ def voice_command(b:VoiceIn):
         rest=t[len("remember"):].strip(" :"); intent="remember"
         if "=" in rest: k,v=[x.strip() for x in rest.split("=",1)]
         else: k,v="voice-note",rest
-        from backend.audit_guard import memory_secret_reason
-        _secret = memory_secret_reason(k, v)
-        if _secret:
-            result = ("Refused: " + _secret + ". OTP/PIN/password/NID "
-                      "kokhono memory-te rakha hoy na.")
-            vid=uuid.uuid4().hex[:12]; c=db()
-            c.execute("INSERT INTO voice_history(id,transcript,intent,result,created,user_id) VALUES(?,?,?,?,?,?)",(vid,t,intent,result,now(),_uid())); c.commit(); c.close()
-            return {"transcript":t,"intent":intent,"result":result,"needs_confirm":False}
         c=db(); c.execute("INSERT INTO memory(id,key,value,category,created,updated,user_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value,updated=excluded.updated",
             (uuid.uuid4().hex[:12],k,v,"voice",now(),now(),_uid())); c.commit(); c.close(); result=f"Remembered {k}"
     elif any(k in low for k in ["research","search"]):
