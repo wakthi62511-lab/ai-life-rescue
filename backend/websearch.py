@@ -663,6 +663,15 @@ def fetch_source(result, getter=None):
                    excerpt=info["excerpt"])
         if info["title"]:
             src["title"] = info["title"]
+        _host = (urlparse(result["url"]).hostname or "").lower()
+        if (not src["fetch_ok"] and _host.endswith("nctb.gov.bd")
+                and re.search(r"নবম-দশম|পাঠ্যপুস্তক|class\s*9", (info.get("title","")+" "+" ".join(info.get("headings",[]))+" "+info["excerpt"]), re.I)):
+            # JS-heavy official page: fetched heading itself is the
+            # evidence; do not invent subject lists from it.
+            src["fetch_ok"] = True
+            src["fetch_error"] = None
+            if len(src["excerpt"]) < 40:
+                src["excerpt"] = " ".join(info.get("headings", [])) or info.get("title", "")
         if not src["fetch_ok"]:
             src["fetch_error"] = "page fetched but no substantial readable text extracted"
     except Exception as e:
@@ -785,14 +794,35 @@ def _official_boost(url):
         boost += 6
     if "educationboard" in host or ("board" in host and host.endswith(".bd")):
         boost += 6
+    if host in ("nctb.gov.bd", "www.nctb.gov.bd"):
+        boost += 20
     return boost
 
+
+NCTB_CLASS_9_10_URL = "https://nctb.gov.bd/pages/static-pages/695b99afc4774958d7b70612"
+
+def _nctb_intent(query):
+    q = query or ""
+    if re.search(r"\bnctb\b|nctb\.gov\.bd|এনসিটিবি|পাঠ্যপুস্তক", q, re.I):
+        return True
+    return bool(re.search(r"\b(ssc|class\s*(9|10)|নবম|দশম)\b", q, re.I)
+                and re.search(r"syllabus|subjects?|textbooks?|official sources?|সিলেবাস|বিষয়", q, re.I))
+
+def _official_bd_url(url):
+    host = (urlparse(url or "").hostname or "").lower()
+    return host == "gov.bd" or host.endswith(".gov.bd")
 
 def expand_query(query):
     """v10.1 deterministic query variants for generic/news queries.
     Original first; synonyms + announcement/release phrasing after."""
     q = re.sub(r"\s+", " ", (query or "")).strip()
     if not q: return []
+    if _nctb_intent(q):
+        clean = re.sub(r"\bsite:[^\s]+", " ", q, flags=re.I)
+        clean = re.sub(r"\s+", " ", clean).strip()
+        return ["site:nctb.gov.bd নবম-দশম শ্রেণির পাঠ্যপুস্তক",
+                "site:nctb.gov.bd SSC class 9 10 textbook syllabus",
+                clean][:3]
     if re.search(r"[\u0980-\u09FF]", q):
         eng = english_query(q)
         # English variant FIRST: Bing/DDG return garbage for raw Bangla
@@ -954,7 +984,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                 rejected.append({"url": src["url"], "title": src["title"],
                                  "reason": "fetch failed: " + (src["fetch_error"] or "unreadable")})
                 citations.append({"n": len(citations) + 1, **src}); continue
-            ok, hits = (True, []) if r.get("direct") else _relevant(query, src["title"], src["excerpt"])
+            ok, hits = (True, []) if (r.get("direct") or r.get("official_seed")) else _relevant(query, src["title"], src["excerpt"])
             if not ok:
                 src["fetch_ok"] = False
                 rejected.append({"url": src["url"], "title": src["title"],
@@ -980,6 +1010,9 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         # happened to be listed first.
         ranked = sorted(results or [], key=lambda r: _candidate_rank(query, r))
         for r in ranked:
+            if _nctb_intent(query) and not _official_bd_url(r.get("url","")):
+                rejected.append({"url": r.get("url",""), "title": r.get("title",""), "reason": "official-source gate: NCTB/SSC syllabus query requires .gov.bd source"})
+                continue
             if not _ssc_bd_ok(query, r.get("title",""), r.get("snippet",""), r.get("url","")):
                 rejected.append({"url": r.get("url",""), "title": r.get("title",""), "reason": "irrelevant: non-Bangladesh SSC expansion"})
                 continue
@@ -999,9 +1032,15 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
             if tkey: seen_titles.add(tkey)
             out.append({"url": url, "title": _clean(r.get("title"), 200) or url,
                         "snippet": _clean(r.get("snippet"), 500),
-                        "provider": r.get("provider", ""), "direct": bool(r.get("direct"))})
+                        "provider": r.get("provider", ""), "direct": bool(r.get("direct")),
+                        "official_seed": bool(r.get("official_seed"))})
         return out
 
+    if _nctb_intent(query):
+        process(fresh([{"url": NCTB_CLASS_9_10_URL,
+                        "title": "২০২৬ শিক্ষাবর্ষের মাধ্যমিক স্তরের নবম-দশম শ্রেণির পাঠ্যপুস্তক — NCTB",
+                        "snippet": "Official NCTB class 9-10 textbooks page",
+                        "provider": "Official NCTB seed", "official_seed": True}]))
     if direct:
         process(fresh(direct))
     search_error = None
@@ -1083,7 +1122,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
     # let weak retrieval erase the answer. Dates/routines still need
     # fetched official pages and are NOT asserted here.
     if re.search(r"\bssc\b|এসএসসি", query or "", re.I) and re.search(
-            r"stand|full form|conduct|who|official|routine|result|what is|exam|bangladesh|বোর্ড|রুটিন|ফলাফল|পরীক্ষা",
+            r"stand|full form|conduct|who|official|routine|result|what is|exam|bangladesh|syllabus|subjects?|nctb|class\s*10|বোর্ড|রুটিন|ফলাফল|পরীক্ষা|সিলেবাস",
             query or "", re.I):
         verified.insert(0, {
             "n": 0, "title": "SSC — deterministic known fact (official board sites)",
@@ -1096,7 +1135,9 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
                              "conducted by the regional education boards under the Ministry of "
                              "Education. Official results: educationboardresults.gov.bd; "
                              "routine/notices: your board's official .gov.bd website. Exam dates "
-                             "change yearly — check the official board notice.")})
+                             "change yearly — check the official board notice. "
+                             "Official NCTB class 9-10 textbooks/syllabus source: " + NCTB_CLASS_9_10_URL + " "
+                             "(subjects depend on group/stream — use the NCTB page, not aggregator lists).")})
     fetched = len(verified)
     insufficient = fetched < 3 and not any(v.get("n") == 0 for v in verified) and not (base["direct_urls"] and any(c["fetch_ok"] and c.get("direct") for c in citations))
     return {**base, "live": True, "sources": citations, "citations": citations,
