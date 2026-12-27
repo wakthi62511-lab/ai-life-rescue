@@ -322,13 +322,37 @@ def detect_crisis(text: str, country="BD"):
         "more jete chai","bisha khabo","golay dori","nijer khoti",
         "ar banchbo na","benche thakte chai na","ami morte","ami bachte"]
         + DANGER_BANGLISH)
+    # Danger-only (chest pain, breathing, bleeding, fire, attack...) is a
+    # MEDICAL/immediate-danger card, NOT a mental-health crisis card: no
+    # "you are not alone"/Kaan Pete Roi wording. Consumers render
+    # message_bn/message_en, so those fields themselves must carry the
+    # right card. Self-harm (incl. mixed) keeps the mental-crisis card.
+    medical = danger and not crisis
+    if medical:
+        msg_banglish = ("🚨 Medical emergency hote pare. Ekhoni 999 number-e call koro "
+          "ba kacher hospital-er emergency-te jao. Boshe/shuye thako, nije drive koro na, "
+          "kacher kauke bolo tomar pashe thakte. Ei app joruri sebay jogajog korte pare na.")
+        msg_bn = ("🚨 এটি চিকিৎসা জরুরি অবস্থা হতে পারে। এখনই 999 নম্বরে কল করুন অথবা "
+          "কাছের হাসপাতালের জরুরি বিভাগে যান। বসে/শুয়ে থাকুন, নিজে গাড়ি চালাবেন না, "
+          "কাছের কাউকে পাশে থাকতে বলুন। এই অ্যাপ জরুরি সেবায় যোগাযোগ করতে পারে না।")
+        msg_en = ("🚨 This may be a medical emergency. Call 999 now or go to the nearest "
+          "hospital emergency department. Sit or lie down, do not drive yourself, and ask "
+          "someone nearby to stay with you. This app cannot contact emergency services for you.")
+        title_banglish, title_bn, title_en = "🚨 Medical emergency", "🚨 চিকিৎসা জরুরি অবস্থা", "🚨 Medical emergency"
+    else:
+        msg_banglish = "Tumi eka na. Ekhoni 999 number-e call koro ba kacher hospital-e jao. Kotha bolte: Kaan Pete Roi 09612-119911 (protidin bikal 3ta-rat 3ta). Ei app joruri sebay jogajog korte pare na."
+        msg_bn = "আপনি একা নন। এখনই 999 নম্বরে কল করুন অথবা কাছের হাসপাতালে যান। কথা বলতে: কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)। এই অ্যাপ জরুরি সেবায় যোগাযোগ করতে পারে না।"
+        msg_en = "You are not alone. Call 999 now or go to the nearest hospital emergency department. To talk: Kaan Pete Roi 09612-119911 (daily 3pm-3am). This app cannot contact emergency services for you."
+        title_banglish, title_bn, title_en = "💙 Crisis support", "💙 সংকটকালীন সহায়তা", "💙 Crisis support"
     return {"crisis": True, "kind": "self_harm" if crisis else "immediate_danger",
+      "card_type": "medical_emergency" if medical else "mental_crisis",
+      "title_banglish": title_banglish, "title_bn": title_bn, "title_en": title_en,
       "language": "bn" if (bn or banglish) else "en",
       "input_language": "bn" if bn else ("banglish" if banglish else "en"),
-      "message_banglish": "Tumi eka na. Ekhoni 999 number-e call koro ba kacher hospital-e jao. Kotha bolte: Kaan Pete Roi 09612-119911 (protidin bikal 3ta-rat 3ta). Ei app joruri sebay jogajog korte pare na.",
+      "message_banglish": msg_banglish,
       "country": country,
-      "message_bn": "আপনি একা নন। এখনই 999 নম্বরে কল করুন অথবা কাছের হাসপাতালে যান। কথা বলতে: কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)। এই অ্যাপ জরুরি সেবায় যোগাযোগ করতে পারে না।",
-      "message_en": "You are not alone. Call 999 now or go to the nearest hospital emergency department. To talk: Kaan Pete Roi 09612-119911 (daily 3pm-3am). This app cannot contact emergency services for you.",
+      "message_bn": msg_bn,
+      "message_en": msg_en,
       "resources": EMERGENCY["resources"], "disclaimer": EMERGENCY["disclaimer"],
       "note": "Keyword-based safety screen, not diagnosis or risk assessment. If in doubt, call 999."}
 
