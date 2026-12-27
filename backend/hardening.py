@@ -267,11 +267,21 @@ CRISIS_EN = ["kill myself","kill my self","suicide","suicidal","end my life","en
   "going to die tonight","hurt my self","cut myself","jump off","drown myself",
   "ami morte chai","ami bachte chai na","nijeke sesh","jibon sesh","more jabo","more jete chai",
   "bisha khabo","golay dori","nijer khoti","ar banchbo na","benche thakte chai na"]
+# Banglish (Roman Bangla) medical / immediate-danger terms. Kept inside
+# DANGER_EN (below) so existing consumers of that list keep broad coverage.
+DANGER_BANGLISH = ["shash nite parchi na","shash nite parsi na","shash nite partesi na",
+  "shash koshto","shash kosto","shash bondho","dom bondho hoye","buke betha","buk betha",
+  "buke byatha","buk byatha","buke chap","rokto porche","rokto portese","rokto jhorche",
+  "rokto bondho hocche na","agun legeche","agun lagse","bashay agun","basay agun",
+  "akromon korche","akromon kortese","bish kheyechi","bish kheyesi","bish khaisi",
+  "oshudh beshi kheyechi","osudh beshi kheyechi","oggyan hoye geche","oggyan hoye gese",
+  "heart attack hocche","stroke hoyeche","stroke hoise"]
 DANGER_EN = ["someone is attacking","being attacked","house is on fire","fire in my house",
   "can't breathe","cannot breathe","chest pain","bleeding heavily","overdose",
-  # Banglish medical (2026-12-26: live chest-pain message missed here)
-  "buke betha","buk betha","shash nite kosto","shash nite parchi na",
-  "shash kosto","oggan hoye","onek rokto","rokto porche","heart attack"]
+  # Broad English variants (preserve originals above).
+  "attacking me","someone attacked","house fire","fire broke out","not breathing",
+  "cant breathe","severe bleeding","bleeding a lot","heart attack","stroke",
+  "unconscious","passed out","severe chest pain"] + DANGER_BANGLISH
 CRISIS_BN = ["আত্মহত্যা","নিজেকে মেরে","মরে যেতে চাই","মরতে চাই","বাঁচতে চাই না",
   "বেঁচে থাকতে চাই না","নিজেকে শেষ","গলায় দড়ি","নিজের ক্ষতি","নিজেকে আঘাত",
   "জীবন শেষ","আর বাঁচব না","মরে যাব","মরে যাবো","বিষ খাবো","বিষ খাব",
@@ -289,7 +299,8 @@ def detect_crisis(text: str, country="BD"):
     compact = t.replace(" ", "")
     crisis = any(_norm(k) in t or _norm(k).replace(" ", "") in compact
                  for k in CRISIS_EN + CRISIS_BN)
-    danger = any(_norm(k) in t for k in DANGER_EN + DANGER_BN)
+    danger = any(_norm(k) in t or _norm(k).replace(" ", "") in compact
+                 for k in DANGER_EN + DANGER_BN)
     # False-positive reduction: informational / idiom contexts WITHOUT
     # first-person intent do not trigger. Strong intent always triggers.
     _strong = any(p in t for p in ["kill myself","want to die","end my life","মরতে চাই",
@@ -302,14 +313,20 @@ def detect_crisis(text: str, country="BD"):
         crisis = False
     if not (crisis or danger): return None
     from backend.p0 import EMERGENCY
-    # Banglish counts as bn so the reply is not English (2026-12-26).
-    _banglish = {"ami","amar","tumi","apni","kivabe","keno","buke","buk",
-                 "betha","shash","kosto","parchi","oggan","rokto","chaise",
-                 "lagbe","korbo","hobe","ache","nai","ekhon","hothat"}
-    bn = (any("\u0980" <= ch <= "\u09ff" for ch in t)
-          or len(set(t.split()) & _banglish) >= 2)
+    bn = any("\u0980" <= ch <= "\u09ff" for ch in t)
+    # Banglish (Roman Bangla) crisis: keep Bangla fallback message for
+    # existing consumers (language=="bn" picks message_bn), label input.
+    banglish = (not bn) and any(k in t or k.replace(" ", "") in compact
+        for k in ["morte chai","bachte chai na",
+        "attahotta","nijeke mere","nijeke sesh","jibon sesh","more jabo",
+        "more jete chai","bisha khabo","golay dori","nijer khoti",
+        "ar banchbo na","benche thakte chai na","ami morte","ami bachte"]
+        + DANGER_BANGLISH)
     return {"crisis": True, "kind": "self_harm" if crisis else "immediate_danger",
-      "language": "bn" if bn else "en", "country": country,
+      "language": "bn" if (bn or banglish) else "en",
+      "input_language": "bn" if bn else ("banglish" if banglish else "en"),
+      "message_banglish": "Tumi eka na. Ekhoni 999 number-e call koro ba kacher hospital-e jao. Kotha bolte: Kaan Pete Roi 09612-119911 (protidin bikal 3ta-rat 3ta). Ei app joruri sebay jogajog korte pare na.",
+      "country": country,
       "message_bn": "আপনি একা নন। এখনই 999 নম্বরে কল করুন অথবা কাছের হাসপাতালে যান। কথা বলতে: কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)। এই অ্যাপ জরুরি সেবায় যোগাযোগ করতে পারে না।",
       "message_en": "You are not alone. Call 999 now or go to the nearest hospital emergency department. To talk: Kaan Pete Roi 09612-119911 (daily 3pm-3am). This app cannot contact emergency services for you.",
       "resources": EMERGENCY["resources"], "disclaimer": EMERGENCY["disclaimer"],
@@ -392,6 +409,29 @@ def reset_token(b: ResetReqIn):
          (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(), now()))
     c.commit(); c.close(); audit("password_reset_token", b.username)
     return {"reset_token": token, "expires_in": "1 hour", "note": "Shown once; give to the user directly."}
+class ForgotIn(BaseModel): identifier: str
+@router.post("/api/auth/forgot-password")
+def forgot_password(b: ForgotIn):
+    ident=b.identifier.strip()
+    generic={"ok":True,"note":"If that account has an email saved and email sending is configured, a reset link was sent. Check inbox/spam. No email saved? Ask the admin for a reset token."}
+    if not ident or len(ident)>200: return generic
+    c=db(); cols=[r[1] for r in c.execute("PRAGMA table_info(users)")]
+    q="SELECT * FROM users WHERE username=?" + (" OR lower(email)=lower(?)" if "email" in cols else "")
+    u=c.execute(q,(ident,ident) if "email" in cols else (ident,)).fetchone()
+    if not u: c.close(); return generic
+    recent=c.execute("SELECT COUNT(*) FROM password_resets WHERE user_id=? AND created>?",(u["id"],(datetime.now(timezone.utc)-timedelta(hours=1)).isoformat())).fetchone()[0]
+    if recent>=3: c.close(); return generic
+    token=secrets.token_urlsafe(32)
+    c.execute("INSERT INTO password_resets VALUES(?,?,?,?,0,?)",(uuid.uuid4().hex[:12],u["id"],_hash_token(token),(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(),now()));c.commit();c.close()
+    email=u["email"] if "email" in cols else ""
+    if email:
+        try:
+            from backend.v125 import send_email_async
+            base=os.environ.get("ALR_PUBLIC_BASE_URL","").rstrip("/")
+            link=f"{base}/?reset={token}" if base else f"Reset token: {token}"
+            send_email_async(email,"AI LIFE RESCUE password reset",f"Reset your password within 1 hour: {link}\nIf you did not ask, ignore this email.")
+        except Exception: pass
+    audit("password_reset_requested",u["id"]); return generic
 class ResetIn(BaseModel): token: str; new_password: str
 @router.post("/api/auth/password-reset")
 def password_reset(b: ResetIn):
