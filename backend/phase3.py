@@ -13,7 +13,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("ALR_DB", ROOT / "ai_life_rescue.db"))
 FILES_DIR = ROOT / "workspace_files"; FILES_DIR.mkdir(exist_ok=True)
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+OLLAMA_URL = None  # local models removed 27Dec: cloud-only
 router = APIRouter(tags=["phase3"])
 from backend.hardening import uid as _uid, safe_user_path, require_admin, audit, detect_crisis, BACKUP_DIR, validate_backup, get_backup_dir, make_db_backup
 _cache = {}
@@ -95,19 +95,9 @@ def pil_ok():
     except Exception: return False
 @router.get("/api/studio/status")
 def studio_status():
-    sd_url=os.environ.get("AUTOMATIC1111_URL","")
-    sd=False
-    if sd_url:
-        try: sd=requests.get(sd_url.rstrip("/")+"/sdapi/v1/options",timeout=2).ok
-        except Exception: sd=False
-    vision=[]
-    try:
-        r=requests.get(f"{OLLAMA_URL}/api/tags",timeout=2)
-        if r.ok: vision=[m["name"] for m in r.json().get("models",[]) if any(k in m["name"].lower() for k in ["llava","vision","moondream"])]
-    except Exception: pass
-    return {"pil":pil_ok(),"ffmpeg":bool(shutil.which("ffmpeg")),"automatic1111_configured":bool(sd_url),
-            "automatic1111_reachable":sd,"ollama_vision_models":vision,
-            "honest_note":"AI image uses free no-key providers (best-effort). Built-in art is labelled honestly (NOT AI diffusion). Video = ffmpeg slideshow/editing, not AI video generation."}
+    return {"pil":pil_ok(),"ffmpeg":bool(shutil.which("ffmpeg")),"automatic1111_configured":False,
+            "automatic1111_reachable":False,"ollama_vision_models":[],
+            "honest_note":"Cloud-only: AI image uses free no-key providers (best-effort). Built-in art is labelled honestly (NOT AI diffusion). Video = ffmpeg slideshow/editing, not AI video generation. No PC/local model needed."}
 class PromptIn(BaseModel): prompt:str; style:str="modern"
 @router.post("/api/studio/prompt-enhance")
 def prompt_enhance(b:PromptIn):
@@ -219,9 +209,8 @@ def integrations_audit():
       {"name":"Browser Playwright","status":"see /api/browser/status","credentials_needed":"Free Chromium download: python -m playwright install chromium"},
       {"name":"Files","status":"sandboxed workspace_files","credentials_needed":"none"},
       {"name":"Scheduler","status":"background thread + recovery","credentials_needed":"none"},
-      {"name":"Ollama","status":"see /api/models","credentials_needed":"Free local install + model pull; no key."},
-      {"name":"Stable Diffusion A1111","status":"configured" if os.environ.get("AUTOMATIC1111_URL") else "not configured",
-       "credentials_needed":"Optional local A1111 URL in env AUTOMATIC1111_URL."}]}
+      {"name":"Cloud AI","status":"see /api/models","credentials_needed":"Free cloud models, no key, no PC needed."},
+      {"name":"AI image (cloud)","status":"free no-key providers","credentials_needed":"none"}]}
 class CheckIn(BaseModel): name:str
 @router.post("/api/integrations/check")
 def integrations_check(b:CheckIn):
@@ -338,16 +327,10 @@ def performance():
     c.close()
     return {"db_path":str(DB_PATH),"db_size_bytes":DB_PATH.stat().st_size if DB_PATH.exists() else 0,
             "counts":counts,"cache_entries":len(_cache),"check_ms":round((time.time()-t0)*1000,2),
-            "note":"Duplicate guard + cached Ollama status + retry/backoff in rescue fetch; loading indicators in UI."}
+            "note":"Duplicate guard + retry/backoff in rescue fetch; loading indicators in UI."}
 @router.get("/api/system/ollama-cached")
 def ollama_cached():
-    hit=_cache.get("ollama")
-    if hit and time.time()-hit[0]<15: return {**hit[1],"cached":True}
-    try:
-        r=requests.get(f"{OLLAMA_URL}/api/tags",timeout=2)
-        data={"available":r.ok,"models":[m["name"] for m in r.json().get("models",[])] if r.ok else []}
-    except Exception as e: data={"available":False,"models":[],"error":str(e)[:150]}
-    _cache["ollama"]=(time.time(),data); return {**data,"cached":False}
+    return {"available":False,"models":[],"error":"local models removed: cloud-only","cached":False}
 class GuardedTaskIn(BaseModel): title:str; description:str=""
 @router.post("/api/tasks/guarded")
 def guarded_task(b:GuardedTaskIn):
