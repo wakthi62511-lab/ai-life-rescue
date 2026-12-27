@@ -184,7 +184,7 @@ def _generate(cid, message, model_req, language, attachment_ids):
         from backend.orchestration import glossary_answer
         _gloss = glossary_answer(message)
         if _gloss:
-            return _gloss, "glossary", None
+            return _gloss[1], "glossary", None  # (term, answer) tuple bug fix
     except Exception:
         pass
     c = db()

@@ -302,13 +302,20 @@ _GLOSSARY_ALIASES = {"lobonaktota": "salinity", "salokshongshleshon": "photosynt
                      "প্রতিফলন": "reflection", "প্রতিসরণ": "refraction",
                      "বদ্বীপ": "delta", "অক্ষাংশ": "latitude",
                      "দ্রাঘিমাংশ": "longitude", "বিষুবরেখা": "equator",
-                     "গণতন্ত্র": "democracy", "সংবিধান": "constitution"}
+                     "গণতন্ত্র": "democracy", "সংবিধান": "constitution",
+                     "लवणता": "salinity", "نمکیات": "salinity"}
 _DEFINITION_RE = re.compile(
     r"(bolte ki bujhay|bolte ki bojhay|mane ki|ortho ki|kake bole|kake bola hoy|"
     r"what is|what does .{0,40} mean|define|definition of|bujhiye dao|bujhiye den|"
-    r"explain|বলতে কী বোঝায়|মানে কী|কাকে বলে|সংজ্ঞা|বুঝিয়ে দাও)", re.I)
+    r"explain|বলতে কী বোঝায়|মানে কী|কাকে বলে|সংজ্ঞা|বুঝিয়ে দাও|"
+    r"क्या है|किसे कहते हैं|का अर्थ|کیا ہے|کسے کہتے ہیں|کا مطلب)", re.I)
+# Checked Hindi/Urdu answers (salinity live-fault term; other terms fall
+# through to the model with script guard, never English canned text).
+_GLOSSARY_HI_UR = {"salinity": {
+ "hi": "लवणता का अर्थ है पानी में घुले हुए नमक की मात्रा। समुद्र के पानी में लवणता अधिक होती है, इसलिए वह खारा लगता है। तटीय क्षेत्रों में लवणता बढ़ने से फसल और पीने के पानी को नुकसान होता है।",
+ "ur": "نمکیات کا مطلب ہے پانی میں حل شدہ نمک کی مقدار۔ سمندر کے پانی میں نمکیات زیادہ ہوتی ہے، اس لیے وہ کھارا لگتا ہے۔ ساحلی علاقوں میں نمکیات بڑھنے سے فصلوں اور پینے کے پانی کو نقصان ہوتا ہے۔"}}
 _COMPLEX_RE = re.compile(
-    r"(difference|parthokko|compare|tulona|versus|\bvs\b|why|keno|karon ki|"
+    r"(difference|parthokko|compare|tulona|versus|\bvs\b|"
     r"how does|kivabe hoy|process|prokriya|diagram|math|ongko|calculate)", re.I)
 
 def glossary_answer(text, lang=None):
@@ -320,7 +327,7 @@ def glossary_answer(text, lang=None):
         return None
     if _COMPLEX_RE.search(t):
         return None
-    low = " " + re.sub(r"[^a-z\u0980-\u09FF ]", " ", t.lower()) + " "
+    low = " " + re.sub(r"[^a-z\u0980-\u09FF\u0900-\u097F\u0600-\u06FF ]", " ", t.lower()) + " "
     low = re.sub(r"\s+", " ", low)
     hits = []
     for term in list(SSC_GLOSSARY) + list(_GLOSSARY_ALIASES):
@@ -337,7 +344,12 @@ def glossary_answer(text, lang=None):
     if lang == "banglish":
         lines = list(roman[:want]) if want else list(roman)
         return term, "\n".join(lines)
-    body = bn if lang in ("bn", "mixed-bn-en") else en
+    if lang in ("hi", "ur"):
+        body = _GLOSSARY_HI_UR.get(term, {}).get(lang)
+        if not body:
+            return None  # no checked hi/ur text: model + script guard
+    else:
+        body = bn if lang in ("bn", "mixed-bn-en") else en
     if want:
         sents = [s.strip() for s in re.split(r"(?<=[।.])\s+", body) if s.strip()]
         body = "\n".join(sents[:want])

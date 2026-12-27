@@ -171,21 +171,21 @@ def browser_extract(b: BrowserIn):
                     "els => els.slice(0,50).map(e=>({href:e.href,text:(e.innerText||'').trim().slice(0,120)}))")
                 links = [l for l in (links or [])
                          if str(l.get("href", "")).startswith(("http://", "https://"))]
-                if not links:
-                    # Live fault 27 Dec: example.com showed Links(0)
-                    # despite its iana.org link. Supplement from the
-                    # rendered HTML with the shared parser.
-                    try:
-                        got = html_to_text_and_links(page.content(),
-                                                     base_url=page.url or b.url,
-                                                     limit=12000)
-                        links = got["links"]
-                        if not text.strip():
-                            text = got["text"]
-                        if not title:
-                            title = got["title"]
-                    except Exception:
-                        pass
+                # Live fault 27 Dec: example.com showed Links(0) despite
+                # its iana.org link. Always union DOM links with parsed
+                # rendered-HTML links (either path alone can miss some).
+                try:
+                    got = html_to_text_and_links(page.content(),
+                                                 base_url=page.url or b.url,
+                                                 limit=12000)
+                    _seen = {l["href"] for l in links}
+                    links += [l for l in got["links"] if l["href"] not in _seen]
+                    if not text.strip():
+                        text = got["text"]
+                    if not title:
+                        title = got["title"]
+                except Exception:
+                    pass
                 shot = None
                 if b.screenshot:
                     name = f"screenshot-{uuid.uuid4().hex[:8]}.png"
