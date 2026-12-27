@@ -341,6 +341,8 @@ def glossary_answer(text, lang=None):
     lang = lang or detect_language(t)
     m = re.search(r"\b([1-9])\s*(line|lines|লাইন)\b", t, re.I)
     want = int(m.group(1)) if m else None
+    if want is None and re.search(r"(one|ek|এক)\s*(short\s*)?(line|sentence|লাইন|বাক্য)|এক লাইনে|ek line|one sentence|একটি বাক্যে|एक (पंक्ति|वाक्य)|ایک (سطر|جملہ)", t, re.I):
+        want = 1
     if lang == "banglish":
         lines = list(roman[:want]) if want else list(roman)
         return term, "\n".join(lines)
@@ -349,9 +351,13 @@ def glossary_answer(text, lang=None):
         if not body:
             return None  # no checked hi/ur text: model + script guard
     else:
-        body = bn if lang in ("bn", "mixed-bn-en") else en
+        if lang == "mixed-bn-en" or re.search(r"mixed|মিশ্র|bangla.*english|english.*bangla", t, re.I):
+            # Mixed = Bangla script + English technical term, not pure Bangla
+            body = bn.replace("লবণাক্ততা", "Salinity (লবণাক্ততা)", 1) if term == "salinity" else bn + f" ({term})"
+        else:
+            body = bn if lang == "bn" else en
     if want:
-        sents = [s.strip() for s in re.split(r"(?<=[।.])\s+", body) if s.strip()]
+        sents = [s.strip() for s in re.split(r"(?<=[।.۔])\s+", body) if s.strip()]
         body = "\n".join(sents[:want])
     return term, body
 

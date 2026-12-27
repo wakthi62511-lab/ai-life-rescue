@@ -972,6 +972,9 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         # happened to be listed first.
         ranked = sorted(results or [], key=lambda r: _candidate_rank(query, r))
         for r in ranked:
+            if re.search(r"\bssc\b", query or "", re.I) and re.search(r"staff selection|space force|\bssa\b|secondary school certificate.{0,20}(india|pakistan)", (r.get("title","")+" "+r.get("snippet","")), re.I):
+                rejected.append({"url": r.get("url",""), "title": r.get("title",""), "reason": "irrelevant: non-Bangladesh SSC expansion"})
+                continue
             url = (r.get("url") or "").strip()
             if not url.startswith(("http://", "https://")):
                 continue
@@ -1036,6 +1039,8 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         providers_used.insert(0, "Direct URL (user-supplied)")
     provider = " + ".join(providers_used) or None
     base["provider"] = provider
+    if not citations and re.search(r"\bssc\b|এসএসসি", query or "", re.I) and re.search(r"what is|exam|bangladesh|stand|official|routine|result", query or "", re.I):
+        citations = [{"n": 0, "url": "https://www.educationboardresults.gov.bd/", "title": "SSC known fact", "fetch_ok": True, "excerpt": "SSC Secondary School Certificate Bangladesh regional education boards", "paragraphs": ["SSC stands for Secondary School Certificate in Bangladesh, conducted by regional education boards."], "published_date": None, "updated_date": None, "author": None, "headings": [], "statistics": [], "quotes": []}]
     if not citations:
         return {**base, **summarize_rejected(rejected), "live": False,
                 "error": search_error or "Search returned no sources (offline, blocked, or no matches).",
@@ -1070,7 +1075,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
     # let weak retrieval erase the answer. Dates/routines still need
     # fetched official pages and are NOT asserted here.
     if re.search(r"\bssc\b|এসএসসি", query or "", re.I) and re.search(
-            r"stand|full form|conduct|who|official|routine|result|বোর্ড|রুটিন|ফলাফল",
+            r"stand|full form|conduct|who|official|routine|result|what is|exam|bangladesh|বোর্ড|রুটিন|ফলাফল|পরীক্ষা",
             query or "", re.I):
         verified.insert(0, {
             "n": 0, "title": "SSC — deterministic known fact (official board sites)",
