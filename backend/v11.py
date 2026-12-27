@@ -253,9 +253,8 @@ def _generate(cid, message, model_req, language, attachment_ids):
     from backend.ollama_client import pick_model, generate as ollama_generate, friendly_error, OllamaError
     model = pick_model("chat", model_req)
     if not model:
-        return ("⚠️ No AI model is available (Ollama offline / no cloud AI key in env), so I cannot "
-                "generate an AI reply — I will not fake one. Install Ollama + `ollama pull llama3.2:3b`, "
-                "then retry.", "offline", None)
+        return ("⚠️ Free cloud AI is busy/unreachable right now, so I cannot "
+                "generate an AI reply — I will not fake one. Retry in a minute.", "offline", None)
     try:
         reply = ollama_generate(prompt, model=model)
         _lang = desired_script(message)

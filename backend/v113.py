@@ -46,10 +46,10 @@ def setup_status():
                    else f"Database check: {integrity}"},
         {"id": "ollama_running", "label": "AI model route is ready (free cloud, no key)",
          "done": bool(o.get("available")) or bool(pr.get("usable_now")),
-         "detail": "Free cloud AI is connected — nothing to install." if pr.get("usable_now") else ("Ollama detected." if o.get("available") else "Free cloud models are busy/unreachable right now — retry in a minute.")},
+         "detail": "Free cloud AI is connected — nothing to install, no PC needed." if pr.get("usable_now") else "Free cloud models are busy/unreachable right now — retry in a minute."},
         {"id": "model_installed", "label": "A free AI model is available",
          "done": bool(models) or bool(pr.get("usable_now")),
-         "detail": ("Free cloud model: " + str(pr.get("model") or "auto")) if pr.get("usable_now") else (("Installed: " + ", ".join(models)) if models else "No model reachable right now — free cloud models retry automatically.")},
+         "detail": ("Free cloud model: " + str(pr.get("model") or "auto")) if pr.get("usable_now") else "No cloud model reachable right now — free cloud models retry automatically."},
         {"id": "real_ai", "label": "Real AI answers are available",
          "done": bool(models) or bool(pr.get("usable_now")),
          "detail": "Chat will use a real model." if (models or pr.get("usable_now")) else
@@ -68,10 +68,7 @@ def setup_status():
         "all_steps_done": all(s["done"] for s in steps),
         "steps": steps,
         "guidance": {
-            "ollama_download": "https://ollama.com/download",
-            "pull_command": f"ollama pull {RECOMMENDED_MODEL}",
-            "note": "The wizard never downloads or runs anything for you; "
-                    "setup-and-run.bat asks before downloading a model.",
+            "note": "Cloud-only: nothing to install, your PC does not need to stay open.",
         },
     }
 
