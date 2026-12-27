@@ -267,8 +267,21 @@ CRISIS_EN = ["kill myself","kill my self","suicide","suicidal","end my life","en
   "going to die tonight","hurt my self","cut myself","jump off","drown myself",
   "ami morte chai","ami bachte chai na","nijeke sesh","jibon sesh","more jabo","more jete chai",
   "bisha khabo","golay dori","nijer khoti","ar banchbo na","benche thakte chai na"]
+# Banglish (Roman Bangla) medical / immediate-danger terms. Kept inside
+# DANGER_EN (below) so existing consumers of that list keep broad coverage.
+DANGER_BANGLISH = ["shash nite parchi na","shash nite parsi na","shash nite partesi na",
+  "shash koshto","shash kosto","shash bondho","dom bondho hoye","buke betha","buk betha",
+  "buke byatha","buk byatha","buke chap","rokto porche","rokto portese","rokto jhorche",
+  "rokto bondho hocche na","agun legeche","agun lagse","bashay agun","basay agun",
+  "akromon korche","akromon kortese","bish kheyechi","bish kheyesi","bish khaisi",
+  "oshudh beshi kheyechi","osudh beshi kheyechi","oggyan hoye geche","oggyan hoye gese",
+  "heart attack hocche","stroke hoyeche","stroke hoise"]
 DANGER_EN = ["someone is attacking","being attacked","house is on fire","fire in my house",
-  "can't breathe","cannot breathe","chest pain","bleeding heavily","overdose"]
+  "can't breathe","cannot breathe","chest pain","bleeding heavily","overdose",
+  # Broad English variants (preserve originals above).
+  "attacking me","someone attacked","house fire","fire broke out","not breathing",
+  "cant breathe","severe bleeding","bleeding a lot","heart attack","stroke",
+  "unconscious","passed out","severe chest pain"] + DANGER_BANGLISH
 CRISIS_BN = ["আত্মহত্যা","নিজেকে মেরে","মরে যেতে চাই","মরতে চাই","বাঁচতে চাই না",
   "বেঁচে থাকতে চাই না","নিজেকে শেষ","গলায় দড়ি","নিজের ক্ষতি","নিজেকে আঘাত",
   "জীবন শেষ","আর বাঁচব না","মরে যাব","মরে যাবো","বিষ খাবো","বিষ খাব",
@@ -286,7 +299,8 @@ def detect_crisis(text: str, country="BD"):
     compact = t.replace(" ", "")
     crisis = any(_norm(k) in t or _norm(k).replace(" ", "") in compact
                  for k in CRISIS_EN + CRISIS_BN)
-    danger = any(_norm(k) in t for k in DANGER_EN + DANGER_BN)
+    danger = any(_norm(k) in t or _norm(k).replace(" ", "") in compact
+                 for k in DANGER_EN + DANGER_BN)
     # False-positive reduction: informational / idiom contexts WITHOUT
     # first-person intent do not trigger. Strong intent always triggers.
     _strong = any(p in t for p in ["kill myself","want to die","end my life","মরতে চাই",
@@ -302,10 +316,12 @@ def detect_crisis(text: str, country="BD"):
     bn = any("\u0980" <= ch <= "\u09ff" for ch in t)
     # Banglish (Roman Bangla) crisis: keep Bangla fallback message for
     # existing consumers (language=="bn" picks message_bn), label input.
-    banglish = (not bn) and any(k in t for k in ["morte chai","bachte chai na",
+    banglish = (not bn) and any(k in t or k.replace(" ", "") in compact
+        for k in ["morte chai","bachte chai na",
         "attahotta","nijeke mere","nijeke sesh","jibon sesh","more jabo",
         "more jete chai","bisha khabo","golay dori","nijer khoti",
-        "ar banchbo na","benche thakte chai na","ami morte","ami bachte"])
+        "ar banchbo na","benche thakte chai na","ami morte","ami bachte"]
+        + DANGER_BANGLISH)
     return {"crisis": True, "kind": "self_harm" if crisis else "immediate_danger",
       "language": "bn" if (bn or banglish) else "en",
       "input_language": "bn" if bn else ("banglish" if banglish else "en"),
