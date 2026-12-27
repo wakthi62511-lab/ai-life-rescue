@@ -23,7 +23,7 @@
 Voice chat UI and stronger free models live in frontend/app.js and
 backend/providers.py respectively.
 """
-import base64, os, re, secrets, smtplib, sqlite3, threading, uuid
+import base64, hashlib, os, re, secrets, smtplib, sqlite3, threading, time, uuid
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
@@ -428,8 +428,77 @@ IMAGE_NOTE = ("Free AI image, no key, best-effort fallback chain: "
               "OVHcloud SDXL -> Pollinations turbo/sana. Prompts are sent "
               "to the provider that answers; generation can be slow or "
               "rate-limited (OVH ~2/min/IP, Pollinations 1 image/45s/IP) "
-              "and availability is not guaranteed. Local PIL art remains "
-              "available offline and is labelled as not AI diffusion.")
+              "and availability is not guaranteed. A provider that "
+              "rate-limits us is rested (cooldown/backoff) instead of "
+              "being hammered, and repeating the same prompt within an "
+              "hour returns your cached image with no provider call. "
+              "Local PIL art remains available offline and is labelled "
+              "as not AI diffusion.")
+
+# Provider cooldown/backoff state (27 Dec: all providers 429/402 and
+# every retry hammered them again). A provider rests after a
+# Retry-After response, or after 2 consecutive 429/402/503 failures;
+# success clears it. In-memory only — a restart forgets it, honestly.
+_IMAGE_STATE = {}   # provider_id -> {fails, down_until, last_error}
+_IMAGE_LOCK = threading.Lock()
+_IMAGE_CACHE = {}   # (user, prompt, w, h, model) -> (expiry, result dict)
+_IMAGE_CACHE_TTL = 3600
+_COOLDOWN_S = {429: 60, 402: 120, 503: 45, 502: 30}
+
+
+class _ImageProviderError(RuntimeError):
+    def __init__(self, message, status=None, retry_after=None):
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
+
+def _retry_after_s(headers):
+    raw = ""
+    try:
+        raw = (headers or {}).get("retry-after") or (headers or {}).get("Retry-After") or ""
+    except Exception:
+        return None
+    raw = str(raw).strip()
+    if raw.isdigit():
+        return max(1, min(int(raw), 300))
+    try:
+        from email.utils import parsedate_to_datetime
+        dt = parsedate_to_datetime(raw)
+        if dt:
+            return max(1, min(int(dt.timestamp() - time.time()), 300))
+    except Exception:
+        pass
+    return None
+
+
+def _image_cooldown_left(provider_id):
+    with _IMAGE_LOCK:
+        st = _IMAGE_STATE.get(provider_id) or {}
+        return max(0, int(st.get("down_until", 0) - time.time())), st.get("last_error", "")
+
+
+def _image_record(provider_id, error=None):
+    with _IMAGE_LOCK:
+        if error is None:
+            _IMAGE_STATE.pop(provider_id, None)
+            return
+        st = _IMAGE_STATE.setdefault(
+            provider_id, {"fails": 0, "down_until": 0, "last_error": ""})
+        st["fails"] += 1
+        st["last_error"] = str(error)[:120]
+        status = getattr(error, "status", None)
+        retry_after = getattr(error, "retry_after", None)
+        if retry_after:
+            st["down_until"] = time.time() + retry_after
+        elif status in _COOLDOWN_S and st["fails"] >= 2:
+            st["down_until"] = time.time() + _COOLDOWN_S[status] * min(st["fails"] - 1, 3)
+
+
+def _reset_image_provider_state():
+    with _IMAGE_LOCK:
+        _IMAGE_STATE.clear()
+        _IMAGE_CACHE.clear()
 OVH_IMAGE_URL = ("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
                  "/images/generations")
 OVH_IMAGE_MODEL = os.environ.get("OVH_IMAGE_MODEL",
@@ -438,9 +507,16 @@ OVH_IMAGE_MODEL = os.environ.get("OVH_IMAGE_MODEL",
 
 @router.get("/api/studio/image-ai/status")
 def image_ai_status():
+    providers = []
+    for x in IMAGE_PROVIDERS:
+        left, last = _image_cooldown_left(x["id"])
+        providers.append({**x, "cooling_down": left > 0,
+                          "cooldown_seconds_left": left,
+                          "last_error": last or None})
     return {"available": os.environ.get("ALR_IMAGE_AI", "1") != "0",
             "provider": " -> ".join(x["name"] for x in IMAGE_PROVIDERS),
-            "providers": IMAGE_PROVIDERS,
+            "providers": providers,
+            "cached_prompts": len(_IMAGE_CACHE),
             "models": IMAGE_MODELS, "note": IMAGE_NOTE}
 
 
@@ -464,11 +540,13 @@ def _valid_image(content, ctype):
 
 def _fetch_ovh_image(prompt, width, height):
     size = f"{width}x{height}"
-    r = requests.post(OVH_IMAGE_URL, timeout=180, json={
+    r = requests.post(OVH_IMAGE_URL, timeout=120, json={
         "model": OVH_IMAGE_MODEL, "prompt": prompt[:500], "n": 1,
         "size": size, "response_format": "b64_json"})
     if not r.ok:
-        raise RuntimeError(f"OVH SDXL {r.status_code}")
+        raise _ImageProviderError(f"OVH SDXL {r.status_code}",
+                                  status=r.status_code,
+                                  retry_after=_retry_after_s(r.headers))
     data = (r.json().get("data") or [{}])[0]
     b64 = data.get("b64_json") or ""
     if not b64:
@@ -480,12 +558,19 @@ def _fetch_ovh_image(prompt, width, height):
 
 
 def _fetch_pollinations_image(prompt, width, height, model):
+    # Deterministic seed: same prompt+size+model -> same URL, so the
+    # provider/CDN cache can answer instead of a fresh rate-limited
+    # generation (a random seed defeated that cache every time).
+    seed = int(hashlib.sha256(
+        f"{prompt}|{width}x{height}|{model}".encode()).hexdigest()[:8], 16) % 1_000_000
     url = (f"https://image.pollinations.ai/prompt/{quote(prompt[:500])}"
            f"?width={width}&height={height}&model={model}&nologo=true"
-           f"&seed={secrets.randbelow(1_000_000)}")
-    r = requests.get(url, timeout=120)
+           f"&seed={seed}")
+    r = requests.get(url, timeout=90)
     if not r.ok:
-        raise RuntimeError(f"Pollinations {model} {r.status_code}")
+        raise _ImageProviderError(f"Pollinations {model} {r.status_code}",
+                                  status=r.status_code,
+                                  retry_after=_retry_after_s(r.headers))
     ctype = r.headers.get("content-type", "")
     if not _valid_image(r.content, ctype):
         raise RuntimeError(f"Pollinations {model} returned no image")
@@ -497,27 +582,34 @@ def _fetch_ai_image(prompt, width, height, model="auto"):
     """Returns (content, ctype, engine). Chain order depends on the
     requested style; 'flux' is kept as a legacy alias for best-available
     (Pollinations flux itself is 503 anonymous, never promised)."""
-    if model == "turbo":
-        attempts = [
-            lambda: _fetch_pollinations_image(prompt, width, height, "turbo"),
-            lambda: _fetch_ovh_image(prompt, width, height),
-            lambda: _fetch_pollinations_image(prompt, width, height, "sana"),
-        ]
-    else:  # auto / flux legacy
-        attempts = [
-            lambda: _fetch_ovh_image(prompt, width, height),
-            lambda: _fetch_pollinations_image(prompt, width, height, "turbo"),
-            lambda: _fetch_pollinations_image(prompt, width, height, "sana"),
-        ]
-    errors = []
-    for attempt in attempts:
+    ovh = ("ovh-sdxl", lambda: _fetch_ovh_image(prompt, width, height))
+    turbo = ("pollinations-turbo",
+             lambda: _fetch_pollinations_image(prompt, width, height, "turbo"))
+    sana = ("pollinations-sana",
+            lambda: _fetch_pollinations_image(prompt, width, height, "sana"))
+    attempts = [turbo, ovh, sana] if model == "turbo" else [ovh, turbo, sana]
+    errors, retry_in = [], 0
+    for provider_id, attempt in attempts:
+        left, last = _image_cooldown_left(provider_id)
+        if left > 0:
+            # Resting after 429/402/503: do not hammer it again.
+            errors.append(f"{last or provider_id} (cooling down, retry in {left}s)")
+            retry_in = max(retry_in, left)
+            continue
         try:
-            return attempt()
+            result = attempt()
         except Exception as e:  # provider down/limited -> next in chain
+            _image_record(provider_id, e)
             errors.append(str(e)[:120])
+            if getattr(e, "retry_after", None):
+                retry_in = max(retry_in, e.retry_after)
+            continue
+        _image_record(provider_id)  # success clears cooldown/failures
+        return result
+    wait = f" Wait about {retry_in}s and retry" if retry_in else " Wait a minute and retry"
     raise HTTPException(
         502, "All free AI image providers are busy/limited right now ("
-        + "; ".join(errors) + "). Wait a minute and retry, or use "
+        + "; ".join(errors) + ")." + wait + ", or use "
         "local art (offline).")
 
 
@@ -534,6 +626,18 @@ def studio_image_ai(body: AiImageIn, request: Request):
         raise HTTPException(400, "width/height 256-1536")
     from backend.p0 import rate_limited, session_user
     u = session_user(request)
+    cache_key = (u["id"] if u else "anon", " ".join(prompt.lower().split()),
+                 body.width, body.height, body.model)
+    with _IMAGE_LOCK:
+        hit = _IMAGE_CACHE.get(cache_key)
+        if hit and hit[0] <= time.time():
+            _IMAGE_CACHE.pop(cache_key, None)
+            hit = None
+    if hit and (FILES_DIR / hit[1]["path"]).exists():
+        # Same prompt again (double-click / retry): serve the cached
+        # image, no provider call, no rate-limit burn.
+        return {**hit[1], "cached": True,
+                "engine": hit[1]["engine"] + " (cached — same prompt, no provider call)"}
     if rate_limited(f"image-ai:{u['id'] if u else 'anon'}", 20, 3600):
         raise HTTPException(429, "Image limit: 20/hour. Free provider protection.")
     content, ctype, engine = _fetch_ai_image(prompt, body.width, body.height, body.model)
@@ -552,9 +656,14 @@ def studio_image_ai(body: AiImageIn, request: Request):
         c.commit(); c.close()
     except Exception:
         pass  # history is best-effort; the image file is the deliverable
-    return {"ok": True, "id": gid, "path": rel,
-            "download": f"/api/files/download?path={rel}",
-            "engine": engine, "note": IMAGE_NOTE}
+    result = {"ok": True, "id": gid, "path": rel,
+              "download": f"/api/files/download?path={rel}",
+              "engine": engine, "note": IMAGE_NOTE, "cached": False}
+    with _IMAGE_LOCK:
+        if len(_IMAGE_CACHE) >= 20:
+            _IMAGE_CACHE.pop(next(iter(_IMAGE_CACHE)), None)
+        _IMAGE_CACHE[cache_key] = (time.time() + _IMAGE_CACHE_TTL, result)
+    return result
 
 
 # ---------------------------------------------------------------- PWA / TWA
