@@ -14,3 +14,26 @@ def test_banglish_crisis_bangla_fallback():
  assert '"input_language"' in h and "banglish" in h and "message_banglish" in h
  assert '"language": "bn" if (bn or banglish) else "en"' in h
  assert "morte chai" in h and "আত্মহত্যা" in h and "message_bn" in h
+def test_danger_en_preserved_banglish_medical_broad():
+ h=(ROOT/"backend/hardening.py").read_text()
+ for term in ["someone is attacking","house is on fire","can't breathe","chest pain",
+   "bleeding heavily","overdose","shash nite parchi na","buke betha","rokto porche",
+   "agun legeche","bish kheyechi","DANGER_BANGLISH"]:
+  assert term in h, term
+ assert "] + DANGER_BANGLISH" in h
+ # Broad detection: compact (no-space) matching for danger too.
+ assert 'for k in DANGER_EN + DANGER_BN)' in h and 'compact' in h
+def test_banglish_medical_danger_functional():
+ import importlib.util, sys
+ repo=ROOT.parent.parent  # ai-life-rescue/ (backend.p0 lives there pre-deploy)
+ if str(repo) not in sys.path: sys.path.insert(0,str(repo))
+ spec=importlib.util.spec_from_file_location("authfix_hardening",ROOT/"backend/hardening.py")
+ mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+ for text in ["amar shash nite parchi na","buke betha hocche","rokto porche onek",
+   "bashay agun legeche","bish kheyechi","bukebetha","I have chest pain",
+   "someone is attacking me","house is on fire"]:
+  hit=mod.detect_crisis(text); assert hit and hit["kind"]=="immediate_danger", text
+ hit=mod.detect_crisis("amar buke betha")
+ assert hit["language"]=="bn" and hit["input_language"]=="banglish" and hit["message_banglish"]
+ assert mod.detect_crisis("help me write a poem") is None
+ assert "chest pain" in mod.DANGER_EN and "buke betha" in mod.DANGER_EN
