@@ -887,6 +887,14 @@ def summarize_rejected(rejected, cap=REJECTED_CAP):
             "rejected_reason_counts": reason_counts}
 
 
+def _ssc_bd_ok(query, title, snippet, url=""):
+    """SSC query: candidate must show Bangladesh-exam evidence, else it is
+    another SSC (garbage/Santiago/SS&C/staff selection) — reject."""
+    if not re.search(r"\bssc\b|এসএসসি", query or "", re.I): return True
+    if ".gov.bd" in (url or ""): return True
+    t=(title or "")+" "+(snippet or "")
+    return bool(re.search(r"bangladesh|secondary school certificate|education board|class\s*10|ssc\s+(exam|routine|result|board|syllabus|question)|এসএসসি|মাধ্যমিক", t, re.I))
+
 def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=18):
     """Search + fetch each source individually with QC (v9.3) and v10.1
     generic-query rescue: expanded query variants, up to 20 candidates
@@ -972,7 +980,7 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
         # happened to be listed first.
         ranked = sorted(results or [], key=lambda r: _candidate_rank(query, r))
         for r in ranked:
-            if re.search(r"\bssc\b", query or "", re.I) and re.search(r"staff selection|space force|\bssa\b|secondary school certificate.{0,20}(india|pakistan)", (r.get("title","")+" "+r.get("snippet","")), re.I):
+            if not _ssc_bd_ok(query, r.get("title",""), r.get("snippet",""), r.get("url","")):
                 rejected.append({"url": r.get("url",""), "title": r.get("title",""), "reason": "irrelevant: non-Bangladesh SSC expansion"})
                 continue
             url = (r.get("url") or "").strip()
@@ -1083,13 +1091,12 @@ def research_live(query, max_sources=5, search_fn=None, getter=None, deadline_s=
             "published_date": None, "updated_date": None, "author": None,
             "headings": [], "statistics": [], "quotes": [], "passages": [],
             "source_quality": None,
-            "fact_excerpt": ("SSC stands for Secondary School Certificate. In Bangladesh "
-                             "it is conducted by the regional education boards (e.g. Dhaka, "
-                             "Rajshahi, Chattogram boards) under the Ministry of Education. "
-                             "Official results: educationboardresults.gov.bd; routine/notices: "
-                             "your board's official .gov.bd website (e.g. "
-                             "dhakaeducationboard.gov.bd). Exam dates change yearly — check "
-                             "the official board notice for the current routine.")})
+            "fact_excerpt": ("SSC stands for Secondary School Certificate. In Bangladesh it is "
+                             "the public examination at the end of class 10 (secondary education), "
+                             "conducted by the regional education boards under the Ministry of "
+                             "Education. Official results: educationboardresults.gov.bd; "
+                             "routine/notices: your board's official .gov.bd website. Exam dates "
+                             "change yearly — check the official board notice.")})
     fetched = len(verified)
     insufficient = fetched < 3 and not any(v.get("n") == 0 for v in verified) and not (base["direct_urls"] and any(c["fetch_ok"] and c.get("direct") for c in citations))
     return {**base, "live": True, "sources": citations, "citations": citations,

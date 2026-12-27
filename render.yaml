@@ -1,0 +1,18 @@
+# Render FREE backup for AI LIFE RESCUE (Railway credit sesh hole).
+# Free: 750 instance-hours/month, no card, sleeps after 15 min idle (~1 min wake).
+# Deploy: Render dashboard > New > Blueprint > this repo. Wakthi tap/login lagbe.
+# DB: free disk ephemeral — redeploy/sleep-e DB reset hote pare, vendaje first signup + Admin 1/1 verify, owner-lock always.
+services:
+  - type: web
+    name: ai-life-rescue
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: ALR_HOST
+        value: 0.0.0.0
+      - key: ALR_OWNER_USERNAME
+        value: vendaje
+      # Secrets (TINYFISH_API_KEY etc.) Render dashboard-e manually, kokhono repo/chat-e na.
+      - key: TINYFISH_API_KEY
+        sync: false

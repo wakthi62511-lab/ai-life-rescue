@@ -10,4 +10,4 @@ USER alr
 EXPOSE 8000
 # Local-only by default. Publishing the port / setting ALR_HOST=0.0.0.0 exposes
 # the app on your network — only do that behind HTTPS + auth, with approval.
-CMD ["sh","-c","python -m uvicorn backend.main:app --host ${ALR_HOST:-127.0.0.1} --port 8000"]
+CMD ["sh","-c","python -m uvicorn backend.main:app --host ${ALR_HOST:-127.0.0.1} --port ${PORT:-8000}"]
