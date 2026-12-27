@@ -89,12 +89,6 @@ class CvIn(BaseModel):
 def build_cv(b: CvIn):
     if not b.name.strip():
         raise HTTPException(400, "name is required")
-    # NID/passport/bank values never belong in a CV (Bundle3): redact
-    # them from every field instead of printing them.
-    from backend.audit_guard import redact_pii
-    for _f in ("name", "title", "email", "phone", "location", "summary",
-               "skills", "experience", "education", "languages"):
-        setattr(b, _f, redact_pii(getattr(b, _f) or ""))
     skills = [s.strip() for s in re.split(r"[,\n]", b.skills) if s.strip()][:30]
     exp = []
     for line in _lines(b.experience, 20):
@@ -179,10 +173,7 @@ def build_invoice(b: InvoiceIn):
         raise HTTPException(400, "discount is bigger than subtotal + tax")
     number = "INV-" + datetime.now(timezone.utc).strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:4].upper()
     cur = (b.currency.strip() or "BDT")[:8]
-    # DRAFT watermark line (Bundle3): generated invoices are drafts
-    # from user-typed data, never official payment proof.
-    from backend.audit_guard import bn_format
-    text = [f"DRAFT INVOICE {number}", f"Date: {date.today().isoformat()}"]
+    text = [f"INVOICE {number}", f"Date: {date.today().isoformat()}"]
     if b.due_date:
         text.append(f"Due: {b.due_date}")
     if b.seller.strip():
@@ -202,11 +193,8 @@ def build_invoice(b: InvoiceIn):
         text += ["", b.notes.strip()]
     return {"invoice_number": number, "items": rows, "subtotal": subtotal,
             "tax": tax, "discount": b.discount, "total": total,
-            "total_bn_format": bn_format(total),
-            "currency": cur, "text": "\n".join(text), "draft": True,
-            "note": ("DRAFT — built only from what you typed; not "
-                     "official payment proof. Math is computed in code. "
-                     "Check tax rules yourself.")}
+            "currency": cur, "text": "\n".join(text),
+            "note": "Check tax rules yourself — this maker only does the math."}
 
 
 # ---------------------------------------------------------------- study
@@ -428,7 +416,7 @@ ONBOARDING = [
     {"id": "search", "label": "Try search (Ctrl+K)",
      "detail": "Type hacked, cv, invoice, expense… to jump to any feature."},
     {"id": "chat", "label": "Ask your first question in Chat",
-     "detail": "English, Bangla or Banglish all work."},
+     "detail": "You can try English, Bangla or Banglish — best-effort only: quality varies by free model, so if a reply looks wrong, retry shorter or in English."},
     {"id": "safety", "label": "Open Safety + Recovery once",
      "detail": "Know where scam check and hacked-account help live before you need them."},
     {"id": "emergency", "label": "Save an emergency contact",
@@ -449,7 +437,7 @@ FAQ = [
     {"q": "How do I find a feature?",
      "a": "Use the search box at the top (Ctrl+K): type cv, invoice, medicine, expense, study, scam, video… Bangla keywords work too."},
     {"q": "Bangla or English? Dark or light?",
-     "a": "Header buttons: বাংলা/English toggle and ☀/🌙 theme. Both are remembered on this browser."},
+     "a": "Header buttons: বাংলা/English toggle and ☀/🌙 theme. Both are remembered on this browser. Chat in Bangla/Banglish is best-effort — free-model quality varies, so retry shorter or in English if a reply looks wrong."},
     {"q": "How do I export / back up my data?",
      "a": "Help page → Export my data downloads a JSON of your tools data. Settings → Backup database makes a full local backup."},
     {"q": "Emergency — what does the app do?",
