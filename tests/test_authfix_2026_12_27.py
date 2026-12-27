@@ -25,7 +25,7 @@ def test_danger_en_preserved_banglish_medical_broad():
  assert 'for k in DANGER_EN + DANGER_BN)' in h and 'compact' in h
 def test_banglish_medical_danger_functional():
  import importlib.util, sys
- repo=ROOT.parent.parent  # ai-life-rescue/ (backend.p0 lives there pre-deploy)
+ repo=ROOT.parent  # ai-life-rescue/ (backend.p0 lives there pre-deploy)
  if str(repo) not in sys.path: sys.path.insert(0,str(repo))
  spec=importlib.util.spec_from_file_location("authfix_hardening",ROOT/"backend/hardening.py")
  mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
@@ -37,3 +37,31 @@ def test_banglish_medical_danger_functional():
  assert hit["language"]=="bn" and hit["input_language"]=="banglish" and hit["message_banglish"]
  assert mod.detect_crisis("help me write a poem") is None
  assert "chest pain" in mod.DANGER_EN and "buke betha" in mod.DANGER_EN
+def test_forgot_click_visible_view():
+ s=(ROOT/"frontend/app.js").read_text()
+ # Click must visibly switch view, not only write small <pre> text.
+ assert 'data-act="showForgot"' in s and "function showForgot()" in s
+ assert "🔑 Forgot password" in s and 'id=fid' in s and "Send reset link" in s
+ assert 'data-act="forgotPw">Forgot password?' not in s
+ assert "showAuth,showForgot,forgotPw" in s  # registered in ACTIONS
+ assert "⏳ Sending reset link" in s and 'role="status"' in s
+def test_banglish_chest_pain_medical_card_not_mental():
+ import importlib.util, sys
+ repo=ROOT.parent
+ if str(repo) not in sys.path: sys.path.insert(0,str(repo))
+ spec=importlib.util.spec_from_file_location("authfix_hardening2",ROOT/"backend/hardening.py")
+ mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+ for text in ["amar buke betha hocche","shash nite parchi na","rokto porche",
+   "I have chest pain","আমার বুকে ব্যথা"]:
+  hit=mod.detect_crisis(text)
+  assert hit["kind"]=="immediate_danger" and hit["card_type"]=="medical_emergency", text
+  for f in ["message_bn","message_en","message_banglish"]:
+   assert "999" in hit[f] and "Kaan Pete Roi" not in hit[f] and "কান পেতে রই" not in hit[f], (text,f)
+   assert "একা নন" not in hit[f] and "You are not alone" not in hit[f] and "eka na" not in hit[f], (text,f)
+ hit=mod.detect_crisis("amar buke betha")
+ assert hit["input_language"]=="banglish" and "Medical emergency" in hit["message_banglish"]
+ assert "hospital" in hit["message_banglish"]
+ # Self-harm keeps mental-crisis card with talk line.
+ hit=mod.detect_crisis("ami morte chai")
+ assert hit["kind"]=="self_harm" and hit["card_type"]=="mental_crisis"
+ assert "Kaan Pete Roi" in hit["message_banglish"] and "কান পেতে রই" in hit["message_bn"]
