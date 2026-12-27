@@ -300,8 +300,17 @@ def detect_crisis(text: str, country="BD"):
     if not (crisis or danger): return None
     from backend.p0 import EMERGENCY
     bn = any("\u0980" <= ch <= "\u09ff" for ch in t)
+    # Banglish (Roman Bangla) crisis: keep Bangla fallback message for
+    # existing consumers (language=="bn" picks message_bn), label input.
+    banglish = (not bn) and any(k in t for k in ["morte chai","bachte chai na",
+        "attahotta","nijeke mere","nijeke sesh","jibon sesh","more jabo",
+        "more jete chai","bisha khabo","golay dori","nijer khoti",
+        "ar banchbo na","benche thakte chai na","ami morte","ami bachte"])
     return {"crisis": True, "kind": "self_harm" if crisis else "immediate_danger",
-      "language": "bn" if bn else "en", "country": country,
+      "language": "bn" if (bn or banglish) else "en",
+      "input_language": "bn" if bn else ("banglish" if banglish else "en"),
+      "message_banglish": "Tumi eka na. Ekhoni 999 number-e call koro ba kacher hospital-e jao. Kotha bolte: Kaan Pete Roi 09612-119911 (protidin bikal 3ta-rat 3ta). Ei app joruri sebay jogajog korte pare na.",
+      "country": country,
       "message_bn": "আপনি একা নন। এখনই 999 নম্বরে কল করুন অথবা কাছের হাসপাতালে যান। কথা বলতে: কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)। এই অ্যাপ জরুরি সেবায় যোগাযোগ করতে পারে না।",
       "message_en": "You are not alone. Call 999 now or go to the nearest hospital emergency department. To talk: Kaan Pete Roi 09612-119911 (daily 3pm-3am). This app cannot contact emergency services for you.",
       "resources": EMERGENCY["resources"], "disclaimer": EMERGENCY["disclaimer"],
