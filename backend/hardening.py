@@ -268,10 +268,7 @@ CRISIS_EN = ["kill myself","kill my self","suicide","suicidal","end my life","en
   "ami morte chai","ami bachte chai na","nijeke sesh","jibon sesh","more jabo","more jete chai",
   "bisha khabo","golay dori","nijer khoti","ar banchbo na","benche thakte chai na"]
 DANGER_EN = ["someone is attacking","being attacked","house is on fire","fire in my house",
-  "can't breathe","cannot breathe","chest pain","bleeding heavily","overdose",
-  # Banglish medical (2026-12-26: live chest-pain message missed here)
-  "buke betha","buk betha","shash nite kosto","shash nite parchi na",
-  "shash kosto","oggan hoye","onek rokto","rokto porche","heart attack"]
+  "can't breathe","cannot breathe","chest pain","bleeding heavily","overdose"]
 CRISIS_BN = ["আত্মহত্যা","নিজেকে মেরে","মরে যেতে চাই","মরতে চাই","বাঁচতে চাই না",
   "বেঁচে থাকতে চাই না","নিজেকে শেষ","গলায় দড়ি","নিজের ক্ষতি","নিজেকে আঘাত",
   "জীবন শেষ","আর বাঁচব না","মরে যাব","মরে যাবো","বিষ খাবো","বিষ খাব",
@@ -302,12 +299,7 @@ def detect_crisis(text: str, country="BD"):
         crisis = False
     if not (crisis or danger): return None
     from backend.p0 import EMERGENCY
-    # Banglish counts as bn so the reply is not English (2026-12-26).
-    _banglish = {"ami","amar","tumi","apni","kivabe","keno","buke","buk",
-                 "betha","shash","kosto","parchi","oggan","rokto","chaise",
-                 "lagbe","korbo","hobe","ache","nai","ekhon","hothat"}
-    bn = (any("\u0980" <= ch <= "\u09ff" for ch in t)
-          or len(set(t.split()) & _banglish) >= 2)
+    bn = any("\u0980" <= ch <= "\u09ff" for ch in t)
     return {"crisis": True, "kind": "self_harm" if crisis else "immediate_danger",
       "language": "bn" if bn else "en", "country": country,
       "message_bn": "আপনি একা নন। এখনই 999 নম্বরে কল করুন অথবা কাছের হাসপাতালে যান। কথা বলতে: কান পেতে রই 09612-119911 (প্রতিদিন বিকেল ৩টা–রাত ৩টা)। এই অ্যাপ জরুরি সেবায় যোগাযোগ করতে পারে না।",
@@ -392,6 +384,29 @@ def reset_token(b: ResetReqIn):
          (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(), now()))
     c.commit(); c.close(); audit("password_reset_token", b.username)
     return {"reset_token": token, "expires_in": "1 hour", "note": "Shown once; give to the user directly."}
+class ForgotIn(BaseModel): identifier: str
+@router.post("/api/auth/forgot-password")
+def forgot_password(b: ForgotIn):
+    ident=b.identifier.strip()
+    generic={"ok":True,"note":"If that account has an email saved and email sending is configured, a reset link was sent. Check inbox/spam. No email saved? Ask the admin for a reset token."}
+    if not ident or len(ident)>200: return generic
+    c=db(); cols=[r[1] for r in c.execute("PRAGMA table_info(users)")]
+    q="SELECT * FROM users WHERE username=?" + (" OR lower(email)=lower(?)" if "email" in cols else "")
+    u=c.execute(q,(ident,ident) if "email" in cols else (ident,)).fetchone()
+    if not u: c.close(); return generic
+    recent=c.execute("SELECT COUNT(*) FROM password_resets WHERE user_id=? AND created>?",(u["id"],(datetime.now(timezone.utc)-timedelta(hours=1)).isoformat())).fetchone()[0]
+    if recent>=3: c.close(); return generic
+    token=secrets.token_urlsafe(32)
+    c.execute("INSERT INTO password_resets VALUES(?,?,?,?,0,?)",(uuid.uuid4().hex[:12],u["id"],_hash_token(token),(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat(),now()));c.commit();c.close()
+    email=u["email"] if "email" in cols else ""
+    if email:
+        try:
+            from backend.v125 import send_email_async
+            base=os.environ.get("ALR_PUBLIC_BASE_URL","").rstrip("/")
+            link=f"{base}/?reset={token}" if base else f"Reset token: {token}"
+            send_email_async(email,"AI LIFE RESCUE password reset",f"Reset your password within 1 hour: {link}\nIf you did not ask, ignore this email.")
+        except Exception: pass
+    audit("password_reset_requested",u["id"]); return generic
 class ResetIn(BaseModel): token: str; new_password: str
 @router.post("/api/auth/password-reset")
 def password_reset(b: ResetIn):
